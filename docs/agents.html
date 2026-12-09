@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="研序如何为科研负责人、知识、实验、资源和项目维护岗位分配上下文，用工单交接一次实验。">
+  <title>Agent 编排 · 研序</title>
+  <link rel="stylesheet" href="home.css">
+  <script defer src="home.js"></script>
+</head>
+<body class="chapter-page" id="top">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="site-header"><div class="wrap bar">
+    <a class="brand" href="index.html" aria-label="研序项目首页"><span class="brand-icon" aria-hidden="true">研</span>研序</a>
+    <nav class="site-nav" aria-label="项目导航"><a href="index.html">项目概览</a><a href="agents.html" aria-current="page">Agent 编排</a><a href="knowledge.html">知识库搭建</a><a href="modules.html">模块化设计</a><a href="case.html">研究实录</a></nav>
+    <a class="nav-start" href="index.html#start">开始使用 <span aria-hidden="true">↗</span></a>
+  </div></header>
+  <main class="wrap chapter" id="main" tabindex="-1">
+    <a class="back-link" href="index.html">← 项目概览</a>
+    <h1>Agent 编排</h1>
+    <p class="chapter-lead">一场方向讨论里，最难接续的是「我们为什么这样判断」。研序让一位科研负责人始终和你讨论这个问题。论文放回知识库，代码和设备读数各自进工单。只有会影响判断的交付，才需要带回当前对话。</p>
+    <div class="reading-layout">
+      <nav class="chapter-jumps" id="contents" tabindex="-1" aria-label="本页目录"><details class="toc-menu" open><summary>本页目录</summary><div class="toc-links"><a href="#roles">岗位与权责</a><a href="#research">三个研究阶段</a><a href="#background">后台实验与目标</a><a href="#dispatch">案例里的准备单</a><a href="#coordination">哪些事需要等待</a><a href="#context">接续上次讨论</a></div></details></nav>
+      <div class="reading-body">
+
+    <section class="chapter-section" id="roles" tabindex="-1">
+      <h2>五个岗位，各自对一项结果负责</h2>
+      <div class="chapter-grid">
+        <dl class="fact-list">
+          <div><dt>科研负责人</dt><dd>听取目标，直接查两库，必要时亲读原页。负责人决定要比较什么、什么证据会使自己改判，以及哪件事值得派单。研究者审核方向，负责人决定怎样安排技术工作。</dd></div>
+          <div><dt>知识主管</dt><dd>独立维护跨项目共享的知识库。收到 PDF 和已有读本后，核版本、补缺口、交回可引用的节点。各岗日常检索直接读库。</dd></div>
+          <div><dt>实验主管</dt><dd>接下整轮实验，把比较条件落实到代码，向资源主管说明配置和须取回的原件。收单时逐项核对预期、实际值和未测项，维护实验档案。</dd></div>
+          <div><dt>资源主管</dt><dd>核对执行端、可用设备、预算与输入，保存实际配置。运行时按接入的执行器采集观测，交回原始行、日志或缺件原因。</dd></div>
+          <div><dt>项目维护主管</dt><dd>按需检查资料归属、原件指纹和工单引用。发现断链时，把具体位置与责任岗写进回执。科学结论仍交原岗位判断。</dd></div>
+        </dl>
+        <figure>
+          <a class="figure-link" href="assets/roles.png" data-zoom data-title="研序岗位分工与交接">
+            <img src="assets/roles.png" width="2400" height="1672" alt="研究者授权后负责人向实验和资源岗位发单，各岗按需直读知识库，结论与原始记录通过引用交接">
+            <span>放大分工图 ↗</span>
+          </a>
+          <figcaption>从上往下看任务发给谁，再沿回报箭头看哪份原件支持了科研判断。</figcaption>
+        </figure>
+      </div>
+      <details class="disclosure"><summary>这些岗位的上下文怎样保存？</summary><div class="detail-body"><p>在本机工作台，负责人沿主会话与你交流。实验岗、资源岗各自按项目保存岗位会话，收到本单的协议、预期和交付要求。论文精读按问题取选定段落，知识维护把长期可复用的成果写进共享库。维护岗按次核查，只接收本次检查范围。</p><p>便携工作流把同一套权责交给外部宿主。岗位能否各自开会话、怎样续接，取决于宿主提供的委派能力。</p></div></details>
+    </section>
+
+    <section class="chapter-section" id="research" tabindex="-1">
+      <h2>从探索方向，到写下论文里的一句话</h2>
+      <h3>探索方向时，负责人先给你一个有依据的判断</h3>
+      <p>例如「扩散模型采样 4 步和 8 步时，该选同一个基线吗？」负责人先查论文节点与已有实验。库里缺材料时，可以在已授权范围内检索公开论文、取回原文，按精读规约记下结论、条件和页码。同一份阅读成果既可用于当前讨论，也可交知识主管登记。</p>
+      <h3>推进实验时，先约定哪些结果能区分解释</h3>
+      <p>LCM 论文表 2 给出两档步数下相反的 CLIP 排序，但只有汇总分数。要知道换步数是否真的改变方法优劣，负责人提出用相同提示和初始噪声做配对比较。研究者可以追问样本是否够、两种方法是否可比，再决定准备哪一版方案。</p>
+      <h3>写作时，从句子倒查证据</h3>
+      <p>如果草稿写成「LCM 在少步采样下领先」，负责人会回到 v1 第 7 页核对方法、步数和指标。在表 2 的 768 × 768、ω = 8 设置下，4 步时 LCM 的 CLIP 较高，8 步时 DPM++ 较高。这句话引论文原表即可。要写“我们复现了这一变化”，还要在本项目实验库找到生成条件、观测和原始行。</p>
+      <a class="text-link" href="case.html#case">查看这一判断的原表与科研对话 →</a>
+    </section>
+
+    <section class="chapter-section" id="background" tabindex="-1">
+      <h2>一个实验目标，可以跨过多次运行</h2>
+      <p>假设你们谈妥了比较条件，接下来要用本机跑一次小实验。负责人可以把整件事交给实验主管，约定要回答的问题、允许使用的资源和验收所需的原始行。实验主管据此拆解工作；拟单、写代码和补测期间，你可以在同一段对话里继续讨论。</p>
+      <dl class="fact-list">
+        <div><dt>环境交接</dt><dd>实验主管提出依赖和设备要求。资源主管探测主机，按需准备项目环境，交回可用解释器和自检回执。实验主管沿环境单继续实现，负责人按需查看缺口。</dd></div>
+        <div><dt>审阅与运行</dt><dd>负责人检查实际提交的代码、输入和运行预算，在已同意的方向内决定放行或退回。执行器留下此次尝试的退出状态和产物。实验主管核对原始输出，解释哪些预期成立、哪些仍待验证。</dd></div>
+        <div><dt>回到原问题</dt><dd>负责人对照事前约定验收，把有出处的判断送回原对话。实验看板可展开各岗进展与阻塞回执；对话里的研究过程可回看查询和取证步骤。</dd></div>
+      </dl>
+      <p>希望持续推进时，从「＋ → 目标模式」写下目标，或让负责人从讨论里归纳目标和验收条件。目标挂在会话上，工单承接其中需要独立交付的工作。你可以暂停目标，再恢复推进。</p>
+    </section>
+
+    <section class="chapter-section" id="dispatch" tabindex="-1">
+      <h2>P1@1 如何变成两份可核查的交付</h2>
+      <p><strong>P1@1</strong> 是这次提案的第一版。负责人在研究者看到实验结果前把两种方法和两档预算交叉配对，LCM 和 DPM++ 各跑 4 步、8 步，同一条提示使用同一初始噪声。实验主管和资源主管都收到这个版本号，各自领取准备单。</p>
+      <details class="disclosure"><summary>打开提案里的三种判读条件</summary><div class="detail-body">
+        <dl class="fact-list">
+          <div><dt>支持分开选基线</dt><dd>4 步的配对差稳定为正、8 步为负，区间排除零，且能在留出提示和种子上复现。还需核对其他指标与资源代价。</dd></div>
+          <div><dt>需要改判</dt><dd>一档优势消失、差异太小，或有足够样本的另一指标给出相反结论。此时考虑并列基线，或按实际代价选择单一方法。</dd></div>
+          <div><dt>仍难选型</dt><dd>样本量不足、区间太宽，或两个比较组的评测条件对不上。先交回不确定性和需要补测的条件。</dd></div>
+        </dl>
+      </div></details>
+      <div class="chapter-grid">
+        <div>
+          <h3>WP1-1 · 实验主管</h3>
+          <p>接到的是实验问题、四格比较和须回报的指标。交回的是一份 Python 代码草稿，分别安排依赖检查、模拟管线和小样本试跑。草稿采用 512 × 512。原表用的是 768 × 768，后续解释适用范围时要保留这个差别。留存工单标明代码待语法核验。</p>
+          <h3>RP1-1 · 资源主管</h3>
+          <p>接到的是同版方案对运行条件的要求。交回的本机快照记录了 32 GiB 统一内存、当时的可用量和执行器缺口。可用内存是当时的读数。训练框架能否启动、每步耗时多少，还需要实际试跑。</p>
+        </div>
+        <figure>
+          <a class="figure-link" href="assets/orders.png" data-zoom data-title="LCM 项目 P1@1 的两份准备工单"><img src="assets/orders.png" loading="lazy" width="2070" height="1380" alt="工作台的 P1@1 方案下列出实验准备单 WP1-1 与资源准备单 RP1-1"><span>放大两份工单 ↗</span></a>
+          <figcaption>LCM 公开会话的实际停止位置。研究者授权了准备工作，两岗均已交单。至此 GPU 生成和 CLIP 复测尚未运行。</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter-section" id="coordination" tabindex="-1">
+      <h2>只等眼前这个判断需要的交付</h2>
+      <dl class="fact-list">
+        <div><dt>已有证据先汇报</dt><dd>假设十篇论文已有五篇读完，足以回答当前问题，负责人就据这五篇给出阶段结论，并指出覆盖范围。后台登记可以继续。若你明确要求十篇齐全的最终综述，完整交付才依赖余下五篇。</dd></div>
+        <div><dt>同版准备并行</dt><dd>确认准备范围后，实验主管编写实现，资源主管核对运行条件。单岗遇阻保留原单号、原因和下一步。恢复时沿原单补缺，已交付一方的材料可以复用。</dd></div>
+        <div><dt>负责人依据方向派单</dt><dd>研究者希望先讨论时，负责人直接分析。方向确定后，负责人可以在同一轮对话里安排实验和资源工单，审阅代码与环境后决定开跑。工单记录依据哪轮谈话、采用哪版方案。如果约定只准备，作业就停在准备范围。</dd></div>
+        <div><dt>科学验收等待实测</dt><dd>有执行授权、输入和可用执行器后，实验主管按执行工单安排测量，资源主管交回原始记录。实验主管对每项预期说明实测值、偏差与未测处。负责人按需点取原行，再决定哪些结论可归档、哪些要进入下一轮。</dd></div>
+      </dl>
+    </section>
+
+    <section class="chapter-section" id="context" tabindex="-1">
+      <h2>隔几天回来，怎样接上当时的判断</h2>
+      <p>负责人维护一屏可读的交接摘要（handoff）。当决定、接手人或关键证据改变时，原位更新当前判断。比如这次只需保留“两个步数要分别验证”、未经配对复测的限制、P1@1 的准备范围和两份工单号。你追问“当时为什么这样定”，它才沿引用打开旧讨论或原表。</p>
+      <div class="chapter-grid">
+        <div><h3>还在比较的材料放临时区</h3><p>把眼前要比较的原段、方案草稿和疑点放在一起，讨论转向后移出可重建的副本。值得避免重复尝试的岔路，留一句暂停理由和重新考虑的条件。</p></div>
+        <div><h3>值得复用的成果进相应的库</h3><p>带版次与定位的论文认识交给知识主管。真实做过的尝试连同失败、原始行与协议交给实验主管。知识节点可以引用实验编号，下一个项目据此找到范围相符的证据。</p></div>
+      </div>
+      <div class="related-links"><a href="knowledge.html">查看知识节点怎样保存出处 →</a><a href="modules.html#extension">查看执行器怎样交回原始行 →</a></div>
+    </section>
+        <a class="return-contents" href="#contents">回到本页目录 ↑</a>
+      </div>
+    </div>
+  </main>
+  <footer class="site-footer"><div class="wrap foot"><a class="foot-brand" href="index.html">研序</a><span>开源科研工作台</span><div><a href="../README.md" download>项目说明</a><a href="../LICENSE">MIT 许可</a><a href="#top">回到顶部 ↑</a></div></div></footer>
+  <dialog id="zoom" aria-labelledby="zoom-title"><div class="zoom-bar"><h2 id="zoom-title">查看原图</h2><form method="dialog"><button type="submit" autofocus aria-label="关闭原图">关闭 <span aria-hidden="true">×</span></button></form></div><div class="zoom-scroll"><img id="zoom-img" alt=""></div><a id="zoom-source" href="#main" target="_blank" rel="noopener">单独打开原图 ↗</a></dialog>
+</body>
+</html>

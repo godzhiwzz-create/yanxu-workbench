@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102d2b">
+  <meta name="description" content="和科研负责人讨论方向，由实验、资源和知识主管分头推进。翻阅一次真实课题的论文证据、方案与准备工单，然后从自己的研究问题开始。">
+  <title>研序 · 开源科研工作台</title>
+  <link rel="stylesheet" href="home.css">
+  <script defer src="home.js"></script>
+</head>
+<body id="top" class="overview-page">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="site-header"><div class="wrap bar">
+    <a class="brand" href="index.html" aria-label="研序项目首页"><span class="brand-icon" aria-hidden="true">研</span>研序</a>
+    <nav class="site-nav" aria-label="项目导航"><a href="index.html" aria-current="page">项目概览</a><a href="agents.html">Agent 编排</a><a href="knowledge.html">知识库搭建</a><a href="modules.html">模块化设计</a><a href="case.html">研究实录</a></nav>
+    <a class="nav-start" href="index.html#start">开始使用 <span aria-hidden="true">↗</span></a>
+  </div></header>
+  <main id="main" tabindex="-1">
+    <section class="landing-hero" aria-labelledby="mission">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="product-kind"><span aria-hidden="true"></span>开源科研工作台</p>
+          <h1 id="mission">和负责人讨论，<br><em>让各岗推进研究。</em></h1>
+          <p class="hero-lead">从一个问题、一篇 PDF 或一张实验图开始。负责人和你一起判断该验证什么。实验主管在后台写代码时，你仍能追问依据；运行结束后，带原始记录的结论回到发起问题的那段对话。</p>
+          <div class="hero-actions"><a id="case" class="primary-action" href="case.html#question">翻阅扩散研究实录 <span aria-hidden="true">→</span></a><a class="quiet-action" href="#start">开始使用 <span aria-hidden="true">↓</span></a></div>
+        </div>
+        <figure class="current-app">
+          <a href="assets/workbench-composer.png" data-zoom data-title="独立工作台 · 附原表开始提问"><img src="assets/workbench-composer.png" width="1560" height="900" alt="空白工作台里，研究者在输入框附上 LCM 表 2，询问两档采样预算为何出现相反排序"></a>
+          <figcaption><span>本机工作台 · 附图提问</span><a href="assets/workbench-composer.png" data-zoom data-title="独立工作台 · 附原表开始提问">放大界面 ↗</a></figcaption>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap product-tour" aria-labelledby="tour-title">
+      <div class="tour-opening">
+        <h2 id="tour-title">一次讨论之后，<br>工作怎样继续？</h2>
+        <p>写代码的 Agent 需要看运行日志。和你讨论方向的负责人只需知道实验做到了哪一步、结果会不会改变判断。研序让每个岗位按需取用同一份研究记录。</p>
+      </div>
+      <article id="work" class="feature-team">
+        <div class="feature-story">
+          <p class="feature-label">Agent 编排</p>
+          <h3>从一个表格里的疑问，<br>到下一轮实验。</h3>
+          <p>同一篇论文里，两种采样方法的排名为什么会互换？翻看这次研究留下的表格、方案和回执。研究者只授权准备，负责人便把代码和设备的进展分别带回讨论。</p>
+          <a class="chapter-link" href="agents.html">看五个岗位如何协作 <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="hero-specimen">
+          <section class="case-dossier" aria-label="少步采样研究实录">
+            <div class="dossier-heading">
+              <span class="dossier-label">扩散模型研究实录</span>
+              <span class="dossier-id">P1@1</span>
+            </div>
+            <nav class="dossier-tabs" aria-label="翻阅研究实录">
+              <a id="dossier-tab-paper" href="case.html#paper" data-sheet="dossier-paper">读原表</a>
+              <a id="dossier-tab-plan" href="case.html#plan" data-sheet="dossier-plan">定方案</a>
+              <a id="dossier-tab-orders" href="case.html#orders" data-sheet="dossier-orders">看回执</a>
+            </nav>
+            <section class="dossier-sheet" id="dossier-paper">
+              <div class="dossier-caption">科研负责人读表 <span>LCM v1 · 表 2</span></div>
+              <h2>4 步领先，8 步还领先吗？</h2>
+              <div class="slope" aria-hidden="true">
+                <div class="slope-scale"><b>4 步采样</b><small>CLIP ↑</small><b>8 步采样</b></div>
+                <div class="slope-graph">
+                  <div class="slope-edge slope-left"><span class="lcm"><small>LCM</small><b>28.60</b></span><span class="dpm"><small>DPM++</small><b>27.26</b></span></div>
+                  <div class="slope-lines"><i class="lcm"></i><i class="dpm"></i><i class="slope-point lcm left"></i><i class="slope-point lcm right"></i><i class="slope-point dpm left"></i><i class="slope-point dpm right"></i></div>
+                  <div class="slope-edge slope-right"><span class="dpm"><small>DPM++</small><b>29.84</b></span><span class="lcm"><small>LCM</small><b>28.49</b></span></div>
+                </div>
+              </div>
+              <table class="dossier-values sr">
+                <caption class="sr">论文报告的 CLIP 分数，分数越高越好。分辨率 768 × 768，引导尺度为 8。</caption>
+                <thead><tr><th scope="col">采样步数</th><th scope="col">LCM</th><th scope="col">DPM++</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">4 步</th><td><strong>28.60</strong></td><td>27.26</td></tr>
+                  <tr><th scope="row">8 步</th><td>28.49</td><td><strong>29.84</strong></td></tr>
+                </tbody>
+              </table>
+              <p class="dossier-conclusion">4 步时 LCM 领先，8 步时 DPM++ 反超。负责人据此为两档预算分别选对照。</p>
+              <div class="dossier-foot"><span>论文报告值 · 768 × 768 · ω = 8</span><span><a href="assets/paper-table-2.png" data-zoom data-title="据论文表2数据重绘：CLIP 节选">查看重绘表 ↗</a> · <a href="https://arxiv.org/pdf/2310.04378v1#page=7" target="_blank" rel="noopener">打开论文第 7 页原表 ↗</a></span></div>
+            </section>
+            <section class="dossier-sheet" id="dossier-plan" hidden>
+              <div class="dossier-caption">科研负责人 · 方案 P1@1</div>
+              <h2>为下轮实验留下判断条件</h2>
+              <dl class="dossier-rows">
+                <div><dt>固定条件</dt><dd>同一基座、提示词和初始噪声，逐对比较两种方法。</dd></div>
+                <div><dt>事前预期</dt><dd>4 步偏向 LCM，8 步偏向 DPM++。若差值接近零，则暂缓判断。</dd></div>
+              </dl>
+              <p class="dossier-conclusion">研究者确认先准备代码和设备。草案采用 512 × 512，原表采用 768 × 768。</p>
+              <div class="dossier-foot"><span>本轮授权 · 实验准备</span><a href="case.html#plan">阅读完整方案 →</a></div>
+            </section>
+            <section class="dossier-sheet" id="dossier-orders" hidden>
+              <div class="dossier-caption">P1@1 · 两张准备工单</div>
+              <h2>代码和设备分别准备到哪了？</h2>
+              <dl class="dossier-rows">
+                <div><dt>实验主管 <small>WP1-1</small></dt><dd>交回代码草稿和试跑安排，待核验语法。</dd></div>
+                <div><dt>资源主管 <small>RP1-1</small></dt><dd>已核对设备条件，仍需配置 GPU 执行器。</dd></div>
+              </dl>
+              <p class="dossier-conclusion">两份回执都回到同一方案。GPU 测量尚未开始，下一次讨论可以从执行条件接起。</p>
+              <div class="dossier-foot"><span>工作台留存记录</span><a href="assets/orders.png" data-zoom data-title="同一方案下的两份准备回执">打开工单原件 ↗</a></div>
+            </section>
+          </section>
+        </div>
+      </article>
+      <div class="feature-pair">
+        <article id="library" class="feature-library">
+          <div class="feature-story">
+            <p class="feature-label">知识库搭建</p>
+            <h3>读过的论文，<br>下一个课题也能用。</h3>
+            <p>知识主管把 PDF、已读页段和精读成果挂到同一节点。各岗可以直接取证，沿引用找回原表，或查到团队做过的实验。</p>
+            <a class="chapter-link" href="knowledge.html">看一篇 PDF 怎样入库 <span aria-hidden="true">→</span></a>
+          </div>
+          <figure class="vault-photo"><a href="assets/obsidian-knowledge.png" data-zoom data-title="Obsidian 中的论文、证据与实验链接"><img src="assets/obsidian-knowledge.png" width="2040" height="1179" loading="lazy" alt="在 Obsidian 中打开示例库，论文、表 2、精读笔记和实验 A1 之间有可追踪的链接"></a><figcaption>在 Obsidian 中打开的 LCM 示例库</figcaption></figure>
+        </article>
+        <article id="modules" class="feature-modules">
+          <div class="feature-story">
+            <p class="feature-label">模块化设计</p>
+            <h3>在自己的工作环境里<br>组建这支团队。</h3>
+            <p>可以启动独立工作台，也可以把岗位规约带进已有的 Agent。两种用法沿用同一套取证、派单和验收规则。</p>
+            <a class="chapter-link" href="modules.html">看两种运行方式如何衔接 <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="runtime-map" aria-label="两种运行方式共用岗位规约和交付规则">
+            <div class="runtime-hosts"><span>独立工作台</span><span>已有 Agent 宿主</span></div>
+            <div class="runtime-join" aria-hidden="true"></div>
+            <div class="runtime-core"><strong>共用工作流</strong><span>岗位权责 · 知识节点 · 工单回执</span></div>
+          </div>
+        </article>
+      </div>
+    </section>
+    <section class="wrap usage-guide" aria-labelledby="daily">
+      <h2 id="daily">从你手头的问题开始</h2>
+      <div class="scenario-list">
+        <details name="research-moment" open><summary>有个方向，还没来得及整理论文</summary><div class="scenario-body">
+          <p>直接把疑问发给科研负责人。有 PDF 就一并附上。负责人先查已有论文和实验，缺少原文时再找公开来源。你可以先听当前证据支持什么，再和它决定哪件事值得做。</p>
+          <a href="knowledge.html#intake">跟一篇论文看它怎样进入共享知识库 →</a>
+        </div></details>
+        <details name="research-moment"><summary>实验已经交办，还想讨论另一个解释</summary><div class="scenario-body">
+          <p>继续在原会话追问。实验主管在后台准备代码，资源主管按需要核对运行环境。负责人检查交回的代码、输入和预算，决定放行或退回。你可以打开实验看板看哪一岗受阻，也可以等原会话收到实测结论。</p>
+          <a href="agents.html#background">看一个实验目标怎样持续办理 →</a>
+        </div></details>
+        <details name="research-moment"><summary>想让团队沿已定方向持续推进</summary><div class="scenario-body">
+          <p>在输入框的「＋」里打开目标模式，让负责人整理当前方向和验收条件。主管回报后，负责人按这个目标判断是否继续。想换假设时可以暂停，翻看已经取得的观测，再调整方向。</p>
+          <a href="agents.html#background">了解目标、工单和验收的关系 →</a>
+        </div></details>
+        <details name="research-moment"><summary>写到一个结论，想找回当时的依据</summary><div class="scenario-body">
+          <p>把拟写的句子交给负责人，要求区分作者报告的数字与团队测到的数字。前者沿论文版本回到原页，后者按实验编号找冻结的协议、对应样本和原始行。结论写多宽，就能据此决定。</p>
+          <a href="knowledge.html#query">试读同一个问题的三种取证深度 →</a>
+        </div></details>
+      </div>
+    </section>
+    <section class="wrap start" id="start" tabindex="-1" aria-labelledby="start-title">
+      <div class="section-intro">
+        <h2 id="start-title">开始使用</h2>
+        <p>沿用你熟悉的 Agent，或在本机运行带对话、论文和工单的独立工作台。</p>
+      </div>
+      <div class="routes">
+        <article><h3>在已有 Agent 中使用</h3><p>用 Codex、Claude Code、Qoder 或 WorkBuddy 打开工作流 ZIP 解压后的目录。如果下载的是完整源码，就打开里面的 <code>workflow/</code>。以同时看得到 <code>AGENTS.md</code>、<code>knowledge/</code>、<code>experiments/</code> 的这一层作为工作区。保留解压出的隐藏配置，宿主才能发现相应的岗位。</p><!-- team-download --></article>
+        <article><h3>启动独立工作台</h3><p>已有 Windows x64 便携包时，完整解压 <code>Yanxu-Windows-x64.zip</code> 并双击 <code>Start-Yanxu.cmd</code>，即可打开工作台。使用下方完整源码也可以在 macOS、Windows 或 Linux 上启动。模型服务与在线检索需要网络。</p>
+          <details><summary>从源码运行</summary><p>安装 Node.js 24.14 或以上版本，在完整源码目录执行以下命令，然后打开终端显示的本机地址。</p><pre><code>npm ci
+npm run workbench</code></pre></details><p>首次发送时选择支持工具调用的模型，填入密钥并点「应用并发送」。已有模型连接后，点输入框下方的模型名即可切换。</p>
+          <div class="route-links"><!-- source-download --><!-- workbench-link --></div>
+        </article>
+      </div>
+      <div class="first-question"><div><b>第一句可以这样问</b><p id="prompt-text">我想研究减少采样步数会损失哪些能力。请先查已有证据，告诉我哪些结论值得验证。</p></div><button type="button" id="copy-prompt" hidden>复制提问</button><span class="sr" role="status" id="copy-status"></span></div>
+      <details class="disclosure start-help"><summary>下次打开，怎样接回现在的课题？</summary><div class="detail-body">
+        <p>使用独立工作台时，重新启动同一份本机数据目录，侧栏会列出已有课题。换台机器向同事交付课题，可以先看会话里的「备份范围」，再导出项目包。同事恢复后能查到随包保存的材料和引用。需要交付聊天原图、实验 CSV 或日志时，另存这些原件。</p>
+        <p>使用便携工作流时，重新在宿主中打开原研究目录，让负责人先看交接摘要。摘要保留当前判断、待定事项和原件位置，方便下一次按需展开。</p>
+        <a href="modules.html#recovery">查看单个课题备份和整个环境迁移的差别 →</a>
+      </div></details>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="wrap foot"><a class="foot-brand" href="index.html">研序</a><span>开源科研工作台</span><div><a href="../README.md" download>项目说明</a><a href="../LICENSE">MIT 许可</a><a href="#top">回到顶部 ↑</a></div></div></footer>
+  <dialog id="zoom" aria-labelledby="zoom-title"><div class="zoom-bar"><h2 id="zoom-title">查看原图</h2><form method="dialog"><button type="submit" autofocus aria-label="关闭原图">关闭 <span aria-hidden="true">×</span></button></form></div><div class="zoom-scroll"><img id="zoom-img" alt=""></div><a id="zoom-source" href="#main" target="_blank" rel="noopener">单独打开原图 ↗</a></dialog>
+</body>
+</html>

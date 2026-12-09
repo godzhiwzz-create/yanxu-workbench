@@ -1,0 +1,18 @@
+{
+  "id": "DENSE",
+  "versionLabel": "CVPR 2020 会议正文（原目录链接为作者项目页）",
+  "sourceUrl": "https://openaccess.thecvf.com/content_CVPR_2020/papers/Bijelic_Seeing_Through_Fog_Without_Seeing_Fog_Deep_Multimodal_Sensor_Fusion_CVPR_2020_paper.pdf",
+  "scopes": {
+    "method": {
+      "body": "作者把彩色相机、门控相机、激光雷达和毫米波雷达的数据投到相机坐标系，按局部像素分布计算各路测量熵。特征交换模块利用熵图调整各路特征的权重，再做目标检测。",
+      "anchor": "第 4.1–4.2 节，图 4 的特征交换模块、式（1）的局部测量熵",
+      "limit": "方法需要多路传感器数据和对齐关系。单张雾图只能支持其中一个输入分支。"
+    },
+    "evaluation": {
+      "body": "训练只用晴天数据。浓雾测试中，熵融合的汽车 AP 在中等难度为 81.49，高于单彩色相机的 78.25；在简单难度为 87.68，略低于单相机的 87.89。",
+      "anchor": "第 5 节表 2，Dense fog 的 easy、mod. 列，Deep Entropy Fusion 与 Image-only SSD 两行",
+      "limit": "同一浓雾分组内可以逐难度比较。跨天气分组时，交通密度与遮挡构成也可能变化。"
+    }
+  },
+  "gap": "本次未复核补充材料中的划分清单。该表也没有逐对象拆解定位变化与置信度排序变化。"
+}

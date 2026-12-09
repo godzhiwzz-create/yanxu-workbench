@@ -1,0 +1,27 @@
+node_modules/
+dist/
+.DS_Store
+.env
+.env.*
+*.json.lock
+*.json.pending
+runs/
+.yanxu/
+*.qoder.site
+
+# Local model settings, project exports, evidence handoffs and shared libraries
+.qoder/*
+!.qoder/agents/
+.qoder/agents/*
+!.qoder/agents/research-experiment.md
+!.qoder/agents/research-resources.md
+*.roles/
+*.request.json
+*.reply.json
+研序-项目备份*.json
+library.sqlite*
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc

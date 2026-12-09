@@ -1,0 +1,11 @@
+{
+  "goal": "比较同一组查询使用两种索引时的响应时间。先检验逐查询的差值，再判断是否值得在另一批查询上验证。",
+  "papers": [
+    {"id":"PROTOCOL","title":"查询计时的配对协议","file":"materials/protocol.md","coverage":"本项目提供的完整计时协议"},
+    {"id":"COVERAGE","title":"工作负载覆盖与解释边界","file":"materials/coverage.md","coverage":"本项目提供的完整样本说明"}
+  ],
+  "experiment": {
+    "type":"paired-values", "metric":"单次查询响应时间", "unit":"ms", "better":"lower",
+    "batches":[{"id":"A","csv":"data/batch-a.csv"},{"id":"B","csv":"data/batch-b.csv"}]
+  }
+}

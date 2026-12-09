@@ -1,0 +1,18 @@
+{
+  "id": "AOD",
+  "versionLabel": "ICCV 2017 会议论文，CVF 公开版",
+  "sourceUrl": "https://openaccess.thecvf.com/content_ICCV_2017/papers/Li_AOD-Net_All-In-One_Dehazing_ICCV_2017_paper.pdf",
+  "scopes": {
+    "method": {
+      "body": "作者把透射率和大气光合并进逐像素系数 K，用五层卷积从雾图 I 预测 K，再按 J＝K·I－K＋b 恢复清晰图 J。训练去雾模块时，直接比较恢复图和对应清晰图。",
+      "anchor": "第 3.1–3.2 节，论文第 4772 页，公式（4）",
+      "limit": "式中 K 同时吸收多种因素。单凭 K 的变化无法分别反推出真实透射率和大气光。"
+    },
+    "evaluation": {
+      "body": "作者在 VOC 2007 图像上合成三档雾，比较同一检测器直接检测和先去雾再检测。浓雾组中，Faster R-CNN 的 mAP 从 0.5155 升至 0.5794，这组比较没有联合微调。",
+      "anchor": "第 5 节，论文第 4777 页，表 5 的 Heavy + F 与 Heavy + A 两列",
+      "limit": "该表报告合成雾上的总体 mAP。它不能区分新增检出来自框更准、分数重排，还是两者共同变化。"
+    }
+  },
+  "gap": "本次核对了公式和合成雾检测表。相同误报预算下的小目标逐例结果、真实浓雾上的相同对照仍缺。"
+}

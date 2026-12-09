@@ -1,0 +1,4 @@
+#openVault[aria-current=page]{background:var(--hover)}
+#backToChat{margin-left:auto;color:var(--accent);font-size:13px;padding:6px 10px}
+body.vault-mode :is(#conversation,#evidence,#export,#backupScope){display:none!important}
+#vault{flex:1;min-height:0}

@@ -1,0 +1,72 @@
+[
+  {
+    "id": "TIDE",
+    "title": "TIDE: A General Toolbox for Identifying Object Detection Errors",
+    "url": "https://arxiv.org/abs/2008.08115v2",
+    "abstract": "在两个检测器的平均精度有差异时，仅凭总分很难判断该优先改进哪类预测。TIDE 读取检测或实例分割模型已经导出的预测文件，将错误划成六类，并估计各类错误单独影响整体表现的程度。分析无需访问检测器的内部结构。作者用四个数据集和七个识别模型比较误差构成，展示了总分之外可以回答的问题。",
+    "coverage": "中文转述自 arXiv:2008.08115v2 的作者摘要。范围为误差分析方法及作者报告的验证规模。"
+  },
+  {
+    "id": "ACDC",
+    "title": "ACDC: The Adverse Conditions Dataset with Correspondences for Semantic Driving Scene Understanding",
+    "url": "https://arxiv.org/abs/2104.13395v1",
+    "abstract": "为了检验驾驶场景语义分割在恶劣天气下的表现，作者收集了 4,006 张图像，分属雾、夜间、雨、雪四类条件。每张恶劣条件图像有像素级语义标注、一张同场景正常条件下拍摄的参照图，以及一张区分语义可辨和难辨区域的掩码。这种对应关系让研究者可以考察场景条件变化，也能在评估时显式处理难以判定的区域。",
+    "coverage": "中文转述自作者的 2021 年预印本 arXiv:2104.13395v1 摘要。范围为该版的语义分割数据与任务。"
+  },
+  {
+    "id": "FOGGY",
+    "title": "Semantic Foggy Scene Understanding with Synthetic Data",
+    "url": "https://arxiv.org/abs/1708.07819v3",
+    "abstract": "真实雾景的采集和标注成本高。作者利用不完整的深度信息在晴天街景上合成雾，得到含 20,550 幅图的 Foggy Cityscapes，并另建含 101 张真实雾天驾驶图像的 Foggy Driving，供语义分割和目标检测评估。作者报告，用合成图训练有助于真实雾景中的识别，从晴天图向对应雾图传递监督信号还能带来进一步改善。在该学习方案下，额外去雾的收益较小。",
+    "coverage": "中文转述自 arXiv:1708.07819v3 的作者摘要。范围为两套数据、学习方式和作者报告的效果方向。"
+  },
+  {
+    "id": "REFOG",
+    "title": "Model Adaptation with Synthetic and Real Data for Semantic Dense Foggy Scene Understanding",
+    "url": "https://arxiv.org/abs/1808.01265v1",
+    "abstract": "作者设计了一套分阶段适配流程，让语义分割模型从较容易的合成轻雾逐步过渡到真实浓雾。训练同时利用合成雾景和未标注的真实雾景。论文还给出利用场景语义合成雾的方法、雾密度估计器和 Foggy Zurich 数据集。该版数据集收录 3,808 幅真实雾景，其中 16 幅浓雾图像带有像素级语义标注。作者报告，使用真实雾图进行适配提高了其雾景语义理解模型的表现。",
+    "coverage": "中文转述自 ECCV 2018 论文的作者摘要 arXiv:1808.01265v1。数字对应会议版的数据集。"
+  },
+  {
+    "id": "DCP",
+    "title": "Single Image Haze Removal Using Dark Channel Prior",
+    "url": "https://people.csail.mit.edu/kaiming/cvpr09/",
+    "abstract": "作者观察到，在清晰户外照片的大多数局部区域，总能找到至少一个颜色通道亮度很低的像素，并将这一统计规律称为暗通道先验。结合雾的成像模型，方法可以从单张有雾图像估计雾对不同位置的影响，并恢复颜色和对比度。作者展示了多种场景下的复原图像，还从去雾中得到深度估计。",
+    "coverage": "中文转述自何恺明提供的 CVPR 2009 论文项目页 Abstract。范围为先验、成像模型和复原输出。"
+  },
+  {
+    "id": "AOD",
+    "title": "AOD-Net: All-in-One Dehazing Network",
+    "url": "https://www.microsoft.com/en-us/research/publication/aod-net-all-in-one-dehazing-network/",
+    "abstract": "AOD-Net 重新表述大气散射模型，用轻量卷积网络直接从有雾输入生成复原图像，省去了分别求解透射图和大气光的步骤。作者在合成与自然雾图上评估复原效果，报告了图像质量指标和主观观感的比较结果。随后，作者将网络接到 Faster R-CNN 前端并评估目标检测，观察到这套组合在所测雾图上的检测表现有所提高。",
+    "coverage": "中文转述自作者所在机构 Microsoft Research 发布的 ICCV 2017 论文摘要。范围为模型设计、复原评价和与 Faster R-CNN 串联的作者实验。"
+  },
+  {
+    "id": "IA",
+    "title": "Image-Adaptive YOLO for Object Detection in Adverse Weather Conditions",
+    "url": "https://arxiv.org/abs/2112.08088v3",
+    "abstract": "同一套增强参数很难应对不同光照和天气。IA-YOLO 让一个小型卷积网络逐图预测可微图像处理模块的参数，再由 YOLOv3 检测处理后的图像。参数预测网络和检测器联合训练，使图像处理能够使用检测任务提供的监督信号。作者报告，这套模型能适应正常与恶劣条件，并在其雾天及低光照实验中取得了有利的检测结果。",
+    "coverage": "中文转述自 arXiv:2112.08088v3 的作者摘要。范围为两个模块的联合训练和作者提及的测试条件。"
+  },
+  {
+    "id": "RESIDE",
+    "title": "Benchmarking Single Image Dehazing and Beyond",
+    "url": "https://arxiv.org/abs/1712.04143v4",
+    "abstract": "RESIDE 把合成雾图和真实雾图组织成五个用途不同的训练或评估子集，以覆盖更多数据来源和图像内容。作者采用了多种评判方式，包括有清晰参照图时的质量指标、没有参照图时的指标、人的主观评价，以及基于下游任务表现的评价。这些观察角度让研究者能分别检查去雾方法的复原质量与实际任务表现，并识别方法在不同评测设置中的局限。",
+    "coverage": "中文转述自 arXiv:1712.04143v4 的作者摘要。范围为基准组成和评价维度。"
+  },
+  {
+    "id": "DENSE",
+    "title": "Seeing Through Fog Without Seeing Fog: Deep Multimodal Sensor Fusion in Unseen Adverse Weather",
+    "url": "https://light.princeton.edu/publication/adverse_weather_fusion/",
+    "abstract": "雾等恶劣天气对相机、激光雷达和雷达的干扰程度可以不同，使平时互为补充的测量在某些场景下变得不可靠。团队在北欧超过一万公里的道路采集中构建多传感器数据集，极端天气仍然少见。作者以测量熵引导特征融合，使单阶段检测模型可以调整不同传感器的作用，并在收集的验证数据上检验了用干净条件数据训练的模型。",
+    "coverage": "中文转述自 Princeton Computational Imaging Lab 的 CVPR 2020 论文项目页 Abstract。范围为多传感器数据、融合方法和训练验证条件。"
+  },
+  {
+    "id": "COCO",
+    "title": "Microsoft COCO: Common Objects in Context",
+    "url": "https://arxiv.org/abs/1405.0312v3",
+    "abstract": "COCO 从复杂日常场景收集常见物体图像，让识别模型面对同一画面中多个对象和它们出现的环境。标注流程先确认类别、定位独立实例，再为各实例描绘分割区域，以支持精确定位。作者介绍了众包数据的规模和制作流程，与其他视觉数据集比较了统计特征，并给出了边界框检测和分割检测的基线结果。",
+    "coverage": "中文转述自 arXiv:1405.0312v3 的作者摘要。范围为最初论文中的对象级标注、数据组织和基线。"
+  }
+]

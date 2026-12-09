@@ -1,0 +1,32 @@
+name: Windows portable
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-launch:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
+          architecture: x64
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: npm ci --no-audit --no-fund
+      - run: node bin/pack-windows.mjs
+      - run: node acceptance/windows-portable-check.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Yanxu-Windows-x64
+          path: |
+            dist/Yanxu-Windows-x64.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0

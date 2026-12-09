@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="一篇 PDF 在研序如何成为可按问题读取、可回到原页、可关联实验的共享论文节点。">
+  <title>知识库搭建 · 研序</title>
+  <link rel="stylesheet" href="home.css">
+  <script defer src="home.js"></script>
+</head>
+<body class="chapter-page" id="top">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="site-header"><div class="wrap bar">
+    <a class="brand" href="index.html" aria-label="研序项目首页"><span class="brand-icon" aria-hidden="true">研</span>研序</a>
+    <nav class="site-nav" aria-label="项目导航"><a href="index.html">项目概览</a><a href="agents.html">Agent 编排</a><a href="knowledge.html" aria-current="page">知识库搭建</a><a href="modules.html">模块化设计</a><a href="case.html">研究实录</a></nav>
+    <a class="nav-start" href="index.html#start">开始使用 <span aria-hidden="true">↗</span></a>
+  </div></header>
+  <main class="wrap chapter" id="main" tabindex="-1">
+    <a class="back-link" href="index.html">← 项目概览</a>
+    <h1>知识库搭建</h1>
+    <p class="chapter-lead">给科研负责人一篇 PDF，今天你想知道它能否作为基线，过几周写论文时又要找回那张表。研序把一次阅读留下的判断、条件和原页放在同一个论文版本下。各个岗位可以直接查这份共享 Wiki，研究者也可以打开节点，检查负责人据何作答。</p>
+    <div class="reading-layout">
+      <nav class="chapter-jumps" id="contents" tabindex="-1" aria-label="本页目录"><details class="toc-menu" open><summary>本页目录</summary><div class="toc-links"><a href="#intake">怎样入库</a><a href="#layers">四层节点</a><a href="#query">按问题取证</a><a href="#obsidian">实验回链</a><a href="#reuse">跨项目与勘误</a></div></details></nav>
+      <div class="reading-body">
+
+    <section class="chapter-section" id="intake" tabindex="-1">
+      <h2>从一篇 PDF 或一个问题开始</h2>
+      <p>手里有论文时，可以在独立工作台添加阅读材料，直接问“表 2 里，哪种方法更适合做 8 步的对照？”手里只有问题，也可以开新对话。负责人先搜共享库。缺少相关读本时，可以检索公开论文、取回可访问的原件，读到足以回答本轮问题的地方。</p>
+      <div class="chapter-grid">
+        <div><h3>负责人留下这次实际读过的内容</h3><p>如果问题点名表 2，先看该版本的表头、方法行和评估条件。阅读交付带上原件或来源、已读页段、问题和判断。负责人可以先交阶段汇报，后续归档沿用这份阅读成果。一批论文里，已读完的部分可以先用于讨论。</p></div>
+        <div><h3>知识主管接手长期维护</h3><p>知识主管用 DOI、arXiv 标识、题名和来源查重，再核对版次、原件及已有的覆盖范围。相同材料已经有成稿时，保留原署名、解读和定位。新发现的条件或问题补入对应节点。写完后从索引回读一次，交回可引用的版本和仍待核对的范围。</p></div>
+      </div>
+      <h3>扫描页和实验截图怎样取证？</h3>
+      <p>在对话输入框点击「＋ → 文件和图片」选取 PDF，也可以把原表截图直接粘进问题。能提取文字的页段用于检索；遇到只有图像的页，负责人可以指定 PDF 的物理页码，核对表头、单位和数据行，将该页的观察固定为引用。知识主管沿这个定位维护读本，下次取证可以回到同一版原件。</p>
+      <p>图片先交给当前对话模型。若服务明确拒绝图像输入，工作台可以把图片交给配置好的备用读图模型，再将解读带回原问题。读图配置和聊天模型可以分别调整。<a href="modules.html#model-connections">查看模型连接界面 →</a></p>
+      <details class="disclosure"><summary>只有摘要、部分正文或转录时，会留下什么？</summary><div class="detail-body">
+        <p>只有摘要，可以先登记题名、来源、版本线索和摘要导读，标出全文缺口。拿到了正文但只核到一张表，就记录这张表及已读范围。PDF 转录可用于查词与定位。表格错列、上下标或单位难辨时，关键数值保留待核状态，回到原页再引用。后续补到全文时，已有记录能帮助知识主管找到需要补读的位置。</p>
+        <p>例如，便携工作流的 LCM 版次入口明确列出首页、PDF 第 7 页表 2 和算法 1、以及第 5.1 节第 7–8 页。其他正文、附录、作者代码和其他版本均列为未全面核查。另一位研究者可以据此决定能直接取用什么、还需要打开哪一页。</p>
+      </div></details>
+    </section>
+
+    <section class="chapter-section" id="layers" tabindex="-1">
+      <h2>打开节点，分别找身份、依据、实测和读本</h2>
+      <p>四层材料各自回答一种问题。下面用同一篇 LCM 论文说明每层具体放什么，以及下一次会由谁取走。</p>
+      <dl class="fact-list">
+        <div><dt>身份与版本</dt><dd>“我要找哪一篇？”入口列出题名、作者、标识、来源、版次、别名、标签及自定义参数。这里是 Luo 等人的 <code>arXiv:2310.04378v1</code>。用 LCM 或少步推理定位后，先确认版次与阅读覆盖。某张表独有的采样预算和分辨率随那条证据保留。</dd></div>
+        <div><dt>原文与分层精读</dt><dd>“这个判断靠什么成立？”保留 PDF 或原件位置、可检索的提取文本、问题单元和原表定位。上层给一句带条件的判断，中层列比较对象、方法和争议，底层回到 PDF 的页、表头和原行。实验主管设计对照时，可以只取该问题和相关条件。</dd></div>
+        <div><dt>关联实验</dt><dd>“我们自己做过哪一步？”节点记录相关项目、实验编号和适用条件。LCM 节点指向 A1 的表值差复算。输入、协议、脚本、日志和两行输出由项目实验库保管。知识主管把论文与这次尝试互相链接。尚无实测时，这一层可以留空。</dd></div>
+        <div><dt>研究者读本</dt><dd>“我想完整读懂这个问题。”同一版本挂一篇有署名的精读文章。本例的文章解释了为何分开看 4 步与 8 步、怎样从表内读出排序变化、哪里还缺证据。读者可以通读，也可按文内引用查原段。研究者自己的补充稿件另行挂载到所选项目。</dd></div>
+      </dl>
+      <p>固定的入库和精读规则由知识主管读取。访客打开「研究者笔记」看到的是围绕这篇论文交付的文章。</p>
+      <a class="text-link" href="assets/node-layers.png" data-zoom data-title="论文知识节点的四层结构">查看节点分层图 ↗</a>
+    </section>
+
+    <section class="chapter-section" id="query" tabindex="-1">
+      <h2>负责人回答时，怎样决定读多深？</h2>
+      <p>从独立工作台的「知识库」搜索题名或标签，选中 LCM，打开「按问题查知识」。每个问题单元分别保存作者报告、适用条件、阅读解读、证据边界和原文引用。人在界面里可逐项展开，Agent 也能按当前任务取到相应粒度。</p>
+      <div class="chapter-grid">
+        <figure><a class="figure-link" href="assets/knowledge.png" data-zoom data-title="研序工作台中的 LCM 版本节点"><img src="assets/knowledge.png" loading="lazy" width="2070" height="1380" alt="LCM 论文节点显示可查的问题、阅读覆盖和原文索引"><span>放大版本节点 ↗</span></a><figcaption>从论文目录进入具体版次，先看读过哪些问题，有哪些原页可查。</figcaption></figure>
+        <figure><a class="figure-link" href="assets/reading.png" data-zoom data-title="独立工作台展开的 LCM 问题单元"><img src="assets/reading.png" loading="lazy" width="2070" height="1380" alt="一个 CLIP 排序问题分别展示作者报告、适用条件、阅读解读和证据定位"><span>放大问题单元 ↗</span></a><figcaption>展开一个问题可以看到判断的适用范围。节点有原 PDF 和页码时，可由引用直接打开原页。</figcaption></figure>
+      </div>
+      <h3>用三个常见追问试读同一份材料</h3>
+      <details class="disclosure" open><summary>选方向时问“8 步该拿谁作对照？”</summary><div class="detail-body"><p>先取问题单元里的短判断。在表 2 的这两种方法中，如果以同一步数下的 CLIP 选较强对照，8 步选 DPM++，4 步则选 LCM。这里的建议已经绑定方法、指标和预算，负责人可以据此继续讨论该做哪一组实验。</p></div></details>
+      <details class="disclosure"><summary>设计实验时追问“换一个评估设置还能沿用吗？”</summary><div class="detail-body"><p>向下取适用条件。论文这一组使用 LAION-Aesthetics-6.5+、768 × 768、引导尺度 ω = 8，以 ViT-g/14 评估 CLIP。换数据、分辨率或评分器后，现有排序只能作为待验证的预期。问题单元也记录了证据边界。论文没有交代这两行的重复测量波动，从排名本身无法判断差异是否稳定。</p></div></details>
+      <details class="disclosure"><summary>写作时追问“给我能落进正文的原始数字”</summary><div class="detail-body"><p>回到 arXiv v1 第 7 页表 2，锁定 8 步的 CLIP 列和两条方法行。论文报告 LCM 为 28.49、DPM++ 为 29.84。撰写者可以把带条件的比较和论文页码写进手稿。如果还要解释性能差异的原因，就要另找机制证据。</p><div class="inline-links"><a href="assets/paper-table-2.png" data-zoom data-title="据论文表2数据重绘：CLIP 节选">放大重绘表 ↗</a><a href="https://arxiv.org/pdf/2310.04378v1#page=7" target="_blank" rel="noopener">打开论文原页 ↗</a></div></div></details>
+      <details class="disclosure"><summary>开发者可核对的查询路径</summary><div class="detail-body"><p>独立工作台的 <code>lookup</code> 查共享问题单元、论文目录与实验线索。要读原表时，<code>read_paper</code> 按页或分段取原文，登记前也可以定向读取。<code>read_evidence</code> 可按固定版本的引用回读。<code>import_paper</code> 把已读成果交知识主管整理。哪个工具当下有用，由产品内的负责人结合问题决定。</p></div></details>
+    </section>
+
+    <section class="chapter-section" id="obsidian" tabindex="-1">
+      <h2>沿论文回到团队做过的实验</h2>
+      <p>下图是用 Obsidian 打开的 LCM 阅读库。左边为论文笔记，右边五篇笔记与两份附件的连线来自库内引用。顺着「采样预算与基线」能找到「表 2 原始证据」，再跟到「A1 差值复算」和 <code>results.csv</code>。沿这条路径可以分别查看论文的报告值，以及团队自己的核对记录。</p>
+      <figure><a class="figure-link" href="assets/obsidian-knowledge.png" data-zoom data-title="Obsidian 中的 LCM 论文节点与关系图谱"><img src="assets/obsidian-knowledge.png" loading="lazy" width="2040" height="1179" alt="左边是 LCM 的带条件结论和数值，右边的真实笔记引用通向采样预算问题、论文表图、精读笔记和 A1 的 CSV"><span>放大 Obsidian 实拍 ↗</span></a><figcaption>这份 Obsidian 阅读视图整理自便携工作流的论文与 A1 档案。上方工作台截图来自独立 App 保存的 LCM 会话，那次会话的实验与资源工单只做了准备。</figcaption></figure>
+      <div class="related-links"><a class="delivery-link" href="assets/lcm-obsidian.zip" download>下载 Obsidian 示例库（ZIP）</a></div>
+      <p>要亲手沿链接核对，解压示例包，在 Obsidian 的「打开本地仓库」中选取「研序知识库」目录。打开「LCM 少步采样」后，跟随「表 2 原始证据」查看重绘表和论文原页链接，再从「A1 差值复算」打开两行 CSV。</p>
+      <h3>A1 的回链保留了什么</h3>
+      <p>便携工作流中，实验主管用 CPU 对表中两个分数做十进制减法，按原表显示精度保留结果。CSV 的第 2 行对应 4 步，差值 +1.34。第 3 行对应 8 步，差值 −1.35。知识主管收到正式回执后，核对论文原件和 CSV，并从论文索引回读 A1 档案、从 A1 回查论文版次。</p>
+      <p>如果下个项目还要核对这两个差值，读原始两行就足够。如果想知道画面中的数量和位置是否画对，A1 没有生成图像，也没有重新评测 CLIP，负责人仍需提出新的观测方案。</p>
+      <div class="related-links"><a href="assets/lcm-table2.csv" download>下载 A1 原始两行（CSV）</a><a href="case.html#case">查看基线选择与论文表值 →</a></div>
+    </section>
+
+    <section class="chapter-section" id="reuse" tabindex="-1">
+      <h2>换课题、补读和勘误时，哪些东西跟着走？</h2>
+      <div class="chapter-grid">
+        <div><h3>新项目可以接着读</h3><p>使用同一共享库的新项目，可以按固定版次取回问题单元、精读稿和实验线索。新负责人带入本项目的假设和对照条件，再决定先前结论能否引用。每个项目保留自己的工单、目标、人工附注和实际观测。同一版论文出现不同解读时，可以同时保留各自的依据和条件。</p></div>
+        <div><h3>修正时保留来路</h3><p>如果后来发现旧稿看错了一列表头，知识主管记录修正理由和对应原段，找出引用该段的问题与精读稿，逐项复核。当前讨论取修正后的读本。旧讨论所引用的具体版本仍可回读，便于查清当时的判断用了哪份证据。</p></div>
+      </div>
+      <p>开始自己的课题时，可以用一个具体问题试试这条路径，例如“请找出这两种方法比较时固定了哪些条件，并把依据定位到原页”。如果已有材料覆盖其中一部分，先用那一部分讨论，再让负责人决定是否补读。</p>
+      <div class="related-links"><a href="index.html#start">选择一种启动方式 →</a><a href="agents.html">查看负责人和知识主管怎样分工 →</a></div>
+    </section>
+        <a class="return-contents" href="#contents">回到本页目录 ↑</a>
+      </div>
+    </div>
+  </main>
+  <footer class="site-footer"><div class="wrap foot"><a class="foot-brand" href="index.html">研序</a><span>开源科研工作台</span><div><a href="../README.md" download>项目说明</a><a href="../LICENSE">MIT 许可</a><a href="#top">回到顶部 ↑</a></div></div></footer>
+  <dialog id="zoom" aria-labelledby="zoom-title"><div class="zoom-bar"><h2 id="zoom-title">查看原图</h2><form method="dialog"><button type="submit" autofocus aria-label="关闭原图">关闭 <span aria-hidden="true">×</span></button></form></div><div class="zoom-scroll"><img id="zoom-img" alt=""></div><a id="zoom-source" href="#main" target="_blank" rel="noopener">单独打开原图 ↗</a></dialog>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9f5">
+  <meta name="description" content="查看 LCM 少步采样的基线选择、论文表 2、CPU 复算与实验准备。">
+  <title>研究实录 · 研序</title>
+  <link rel="stylesheet" href="home.css">
+  <script defer src="home.js"></script>
+</head>
+<body id="top" class="chapter-page">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="site-header"><div class="wrap bar">
+    <a class="brand" href="index.html" aria-label="研序项目首页"><span class="brand-icon" aria-hidden="true">研</span>研序</a>
+    <nav class="site-nav" aria-label="项目导航"><a href="index.html">项目概览</a><a href="agents.html">Agent 编排</a><a href="knowledge.html">知识库搭建</a><a href="modules.html">模块化设计</a><a href="case.html" aria-current="page">研究实录</a></nav>
+    <a class="nav-start" href="index.html#start">开始使用 <span aria-hidden="true">↗</span></a>
+  </div></header>
+  <main class="wrap chapter" id="main" tabindex="-1">
+    <a class="back-link" href="index.html">← 项目概览</a>
+    <h1 id="case" tabindex="-1">研究实录</h1>
+    <p class="chapter-lead">研究者手里有一篇 LCM 论文，要给下一轮少步采样实验选一个有竞争力的对照。这份扩散案例保留当时的界面、原表和两张准备回执，记录止于实验准备。今天的工作台怎样从后台拟单走到运行和验收，可参阅<a href="agents.html#background">后台实验与目标</a>。</p>
+    <div class="reading-layout">
+      <nav class="chapter-jumps" id="contents" tabindex="-1" aria-label="本页目录"><details class="toc-menu" open><summary>本页目录</summary><div class="toc-links"><a href="#question">从问题到回答</a><a href="#paper">切换预算查原表</a><a href="#plan">把判断写成实验</a><a href="#orders">核对两岗交付</a><a href="#arithmetic">亲手复算原始两行</a></div></details></nav>
+      <div class="reading-body">
+
+    <section class="chapter-section" id="question" tabindex="-1"><h2>先弄清楚研究者要做的决定</h2>
+      <p>这次提问的重点是选基线。研究者把论文交给负责人，希望它核对相同设置下 LCM 和 DPM++ 的表现，把原文报告的结果和下一轮实验的建议分开回答。</p>
+      <p>负责人把采样预算拆成两档，回读 v1 第 7 页表 2 的表头和方法行，给出了分档的对照建议。这个回答可以直接用于讨论方向。以后还想知道比较用的分辨率或引导尺度，各岗位都能从登记的论文节点回到同一页。</p>
+      <figure><a class="figure-link" href="assets/chat.png" data-zoom data-title="科研负责人对研究者的原始回答"><img src="assets/chat.png" width="2070" height="1380" alt="负责人在回答中列出两种方法的 4 步和 8 步原始分数、设置及页码引用"><span>放大对话，查看问题和引文 ↗</span></a><figcaption>工作台于 2026 年 11 月 29 日回读 11 月 23 日保存的会话，截图版本为 722c6b5。</figcaption></figure>
+    </section>
+    <section class="chapter-section" id="paper" tabindex="-1">
+      <h2>预算一变，对照也要跟着变</h2>
+      <div class="case-grid">
+        <div class="story"><p>如果研究者只看 4 步，LCM 的 CLIP 分数领先。把右边的采样预算切到 8 步，再看同两行方法，DPM++ 反超。把两档合成一句“少步时谁更好”，会漏掉这次选对照最重要的差别。</p>
+          <p>先在原表中找出分辨率为 768 × 768、引导尺度 ω = 8 的设置，再按同一步数比较 CLIP。表中还有 FID，数值方向和 CLIP 不同。换指标前要重新认表头。</p>
+          <details class="disclosure"><summary>对照论文表 2 的 CLIP 数值</summary><div class="detail-body"><a class="figure-link" href="assets/paper-table-2.png" data-zoom data-title="据论文表2数据重绘：CLIP 节选"><img src="assets/paper-table-2.png" loading="lazy" width="1632" height="454" alt="据论文表2数据重绘：LCM 与 DPM++ 的 4 步和 8 步 CLIP 分数"><span>放大重绘表 ↗</span></a><p>仅重绘本例使用的数值，非原页截图。<a href="https://arxiv.org/pdf/2310.04378v1#page=7" target="_blank" rel="noopener">打开论文第 7 页原表 ↗</a></p></div></details>
+        </div>
+        <div class="result-card">
+          <div class="card-top"><span class="card-label">LCM / 表 2</span><span>论文报告值</span></div>
+          <h3>同一条件下的 CLIP 分数</h3>
+          <p class="conditions">768 × 768<span>·</span>引导尺度 ω = 8<span>·</span>分数越高越好</p>
+          <fieldset class="switch"><legend>采样预算</legend><div class="switch-options">
+            <input id="s4" type="radio" name="sampling" checked><label for="s4">4 步</label>
+            <input id="s8" type="radio" name="sampling"><label for="s8">8 步</label>
+          </div></fieldset>
+          <table><caption class="sr">在 4 步与 8 步下比较 LCM 和 DPM++</caption><thead><tr><th scope="col">采样步数</th><th scope="col">LCM</th><th scope="col">DPM++</th></tr></thead>
+            <tbody><tr class="r4"><th scope="row">4 步</th><td><strong>28.60</strong></td><td>27.26</td></tr><tr class="r8"><th scope="row">8 步</th><td>28.49</td><td><strong>29.84</strong></td></tr></tbody>
+          </table>
+          <div class="finding" aria-live="polite"><p class="f4"><b>+1.34</b><span>4 步时 LCM 领先</span></p><p class="f8"><b>−1.35</b><span>8 步时 DPM++ 领先</span></p></div>
+          <div class="card-foot"><span>差值按 LCM − DPM++ 计算</span><a href="https://arxiv.org/pdf/2310.04378v1#page=7" target="_blank" rel="noopener">论文第 7 页 ↗</a></div>
+        </div>
+      </div>
+    </section>
+    <section class="chapter-section" id="plan" tabindex="-1">
+      <h2>把“名次互换”写成可被推翻的预期</h2>
+      <p>表 2 只有汇总分数，看不出同一条提示在两种方法下分别画出了什么。下一轮方案因此提出，用相同的基座、提示词和初始噪声做配对比较，同时保留两种方法和两档步数。这样，如果某类提示出现差异，就有具体的配对样本可查。</p>
+      <dl class="fact-list"><div><dt>开跑前写下预期</dt><dd>关注 4 步时 LCM 的相对优势，以及 8 步时 DPM++ 的相对优势。差异的方向、大小与波动共同决定下一步。差异接近零时，保留“这批样本还分不出来”的可能。</dd></div>
+      <div><dt>新条件单独说明</dt><dd>准备方案优先尝试 512 × 512，原表的数值来自 768 × 768。即便将来跑出同方向的结果，论文所用设置与本机试跑设置也要分别写明。</dd></div>
+      <div><dt>谁决定能走多远</dt><dd>研究者在工作台确认 P1@1，只授权两位主管准备代码、核对设备。正式测量还需输入、可运行的执行器和相应授权。</dd></div></dl>
+    </section>
+    <section class="chapter-section" id="orders" tabindex="-1"><h2>读两张回执，就知道这轮做到哪了</h2>
+      <p><strong>实验准备单 WP1-1</strong> 交回代码草稿、依赖检查和试跑安排，草稿还待语法核验。<strong>资源准备单 RP1-1</strong> 交回设备和可用条件，其中记录了执行器尚未配置。两张回执都能用于下一次讨论，这次授权到准备为止，GPU 生成与 CLIP 重评还没有观测值。</p>
+      <figure><a class="figure-link" href="assets/orders.png" data-zoom data-title="P1@1 的实验与资源准备回执"><img src="assets/orders.png" width="2070" height="1380" loading="lazy" alt="P1@1 下的 WP1-1 和 RP1-1。资源单列出了执行器和依赖缺口"><span>放大工单，核对交付范围 ↗</span></a><figcaption>右侧保留两个岗位的交付状态。点开原图可以同时读到研究者的授权范围和资源岗的缺口。</figcaption></figure>
+      <a class="text-link" href="agents.html#coordination">研究仍可继续时，哪些事情需要等待？ →</a>
+    </section>
+    <section class="chapter-section" id="arithmetic" tabindex="-1"><h2>另一次 CPU 复算，留下了能带走的原始行</h2>
+      <p>在 11 月 22 日的一次便携工作流运行里，团队针对同一张表单独建立了实验 A1。A1 要核对的是，按论文显示的精度计算 LCM 减 DPM++，差值的符号是否符合事前预期。若任一步为零或符号反向，该步预期就被推翻。工单保留了协议、输入和实际输出。</p>
+      <p>这项计算只用 Python 3 标准库。下载留存脚本，运行下面的命令，再和归档 CSV 对照。第 2 行对应 4 步，第 3 行对应 8 步，两处差值分别为 +1.34 和 −1.35。</p>
+      <pre><code>python3 lcm-recompute.py</code></pre>
+      <div class="related-links"><a href="assets/lcm-recompute.py" download>下载 A1 复算脚本</a><a href="assets/lcm-table2.csv" download>下载 A1 原始两行（CSV）</a></div>
+      <p class="reader-note">如果要在论文里引用这次复算，可以说明“按论文报告值核对了两档差值”。若要讨论重新生成图像后的性能，还需新的运行编号、图像、评测条件和观测记录。</p>
+      <div class="related-links"><a href="knowledge.html#obsidian">在示例知识库里找到这条实验回链 →</a><a href="cpu-trial.md" download>查看独立工作台的 CPU 试用教程</a></div>
+    </section>
+        <a class="return-contents" href="#contents">回到本页目录 ↑</a>
+      </div>
+    </div>
+  </main>
+  <footer class="site-footer"><div class="wrap foot"><a class="foot-brand" href="index.html">研序</a><span>开源科研工作台</span><div><a href="../README.md" download>项目说明</a><a href="../LICENSE">MIT 许可</a><a href="#top">回到顶部 ↑</a></div></div></footer>
+  <dialog id="zoom" aria-labelledby="zoom-title"><div class="zoom-bar"><h2 id="zoom-title">查看原图</h2><form method="dialog"><button type="submit" autofocus aria-label="关闭原图">关闭 <span aria-hidden="true">×</span></button></form></div><div class="zoom-scroll"><img id="zoom-img" alt=""></div><a id="zoom-source" href="#main" target="_blank" rel="noopener">单独打开原图 ↗</a></dialog>
+</body>
+</html>

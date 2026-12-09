@@ -1,0 +1,5334 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "研序独立 App 工作台 API",
+    "version": "1",
+    "description": "本机工作台的公共 HTTP 接口。API 契约编号独立于产品发行版本。同源浏览器或本机客户端可调用。"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/api/model/test": {
+      "post": {
+        "operationId": "testModelConnection",
+        "summary": "用固定消息测试所选模型与协议",
+        "requestBody": {
+          "required": true,
+          "x-max-bytes": 16384,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Model"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "purpose": {
+                        "type": "string",
+                        "enum": [
+                          "vision"
+                        ],
+                        "description": "视觉连接用内置色块测试图像输入。"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "模型按协议回复",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "operationId": "getApiDescription",
+        "summary": "读取当前服务公开契约",
+        "responses": {
+          "200": {
+            "description": "本服务使用的 OpenAPI 描述",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenApiDocument"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          }
+        }
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "operationId": "listProjects",
+        "summary": "列出本机项目",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "list 返回摘要；省略时返回完整项目。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "摘要数组或完整项目数组",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ProjectSummary"
+                      }
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Project"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/project": {
+      "get": {
+        "operationId": "getProject",
+        "summary": "读取项目",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "项目身份"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "完整项目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/experiment-board": {
+      "get": {
+        "operationId": "getExperimentBoard",
+        "summary": "读取实验与资源岗位的工单、在场状态、交接与归档",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "项目身份"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "本项目实验协作看板",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperimentBoard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/feedback": {
+      "get": {
+        "operationId": "getReplyFeedback",
+        "summary": "读取本机逐条回答反馈",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "项目身份"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "当前项目的回答编号与评价",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ratings": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "enum": [
+                          "up",
+                          "down"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "ratings"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      },
+      "post": {
+        "operationId": "setReplyFeedback",
+        "summary": "设置或撤销本机回答反馈",
+        "requestBody": {
+          "required": true,
+          "x-max-bytes": 1024,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "turnId": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "rating": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "up",
+                      "down",
+                      null
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "turnId",
+                  "rating"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已保存的反馈，null 表示撤销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "turnId": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "rating": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "up",
+                        "down",
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "turnId",
+                    "rating"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/save": {
+      "post": {
+        "operationId": "saveProject",
+        "summary": "依项目版本保存",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProject"
+              }
+            }
+          },
+          "x-max-bytes": 100663296
+        },
+        "responses": {
+          "200": {
+            "description": "已保存的项目和新版本号",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/library": {
+      "get": {
+        "operationId": "readLibrary",
+        "summary": "浏览共享论文、版次与证据",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Hash"
+            },
+            "description": "固定论文版次"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "指定 ref 后可选择已登记的范围"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "论文目录、版本详情，或指定范围的一段证据",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EditionSummary"
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/Edition"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Passage"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/pdf": {
+      "post": {
+        "operationId": "storePdf",
+        "summary": "保存 PDF 原件并返回内容哈希",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/pdf": {}
+          },
+          "x-max-bytes": 25165824
+        },
+        "responses": {
+          "200": {
+            "description": "已保存原件的 SHA-256",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredPdf"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/originals/{hash}.pdf": {
+      "get": {
+        "operationId": "readOriginal",
+        "summary": "按哈希读取 PDF 原件",
+        "parameters": [
+          {
+            "name": "hash",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Hash"
+            },
+            "description": "PDF 的 SHA-256"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已保存的 PDF 字节",
+            "content": {
+              "application/pdf": {}
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/backup-scope": {
+      "get": {
+        "operationId": "getBackupOverview",
+        "summary": "查看本项目 ZIP 中的 PDF 原件与引用范围",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "项目身份"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "本机原件检查结果与仅保存的阅读材料",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "format",
+                    "files",
+                    "texts",
+                    "snippets"
+                  ],
+                  "properties": {
+                    "format": {
+                      "const": "ZIP"
+                    },
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "hash",
+                          "title",
+                          "problem"
+                        ],
+                        "properties": {
+                          "hash": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "problem": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "texts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "snippets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "ref",
+                          "title"
+                        ],
+                        "properties": {
+                          "ref": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/export": {
+      "get": {
+        "operationId": "exportProject",
+        "summary": "导出项目和原件",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "项目身份"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "项目 ZIP 备份",
+            "content": {
+              "application/zip": {}
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/restore": {
+      "post": {
+        "operationId": "restoreProject",
+        "summary": "从 ZIP 创建独立项目",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/zip": {}
+          },
+          "x-max-bytes": 268435456
+        },
+        "responses": {
+          "200": {
+            "description": "新的项目身份与已恢复的数据",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/run": {
+      "post": {
+        "operationId": "runOperation",
+        "summary": "运行科研对话或工作流操作",
+        "parameters": [
+          {
+            "name": "background",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "传 1 让服务在后台运行；省略则等待操作结束。"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Run"
+              }
+            }
+          },
+          "x-max-bytes": 100663296
+        },
+        "responses": {
+          "200": {
+            "description": "同步操作结束后返回项目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "后台操作已受理或已登记过",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunTicket"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/status": {
+      "get": {
+        "operationId": "getRunStatus",
+        "summary": "查询项目当前运行状态",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "项目身份"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "空闲时 op、stage 和 dispatch 为 null；新项目尚无 serial。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/stop": {
+      "post": {
+        "operationId": "stopOperation",
+        "summary": "停止当前交互操作",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Stop"
+              }
+            }
+          },
+          "x-max-bytes": 100663296
+        },
+        "responses": {
+          "200": {
+            "description": "已处理停止请求；从项目读回最终状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/stop-papers": {
+      "post": {
+        "operationId": "stopPaperBatch",
+        "summary": "停止项目的后台入库批次",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectIdBody"
+              }
+            }
+          },
+          "x-max-bytes": 100663296
+        },
+        "responses": {
+          "200": {
+            "description": "已处理停止请求",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/delegations/stop": {
+      "post": {
+        "operationId": "stopDelegation",
+        "summary": "按项目和回执停止一份后台岗位调查",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "pattern": "^X:delegation/[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "ref"
+                ]
+              }
+            }
+          },
+          "x-max-bytes": 2048
+        },
+        "responses": {
+          "200": {
+            "description": "返回当前委托状态。正在办理的岗位确认退出后会更新为 stopped。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "pattern": "^X:delegation/[a-f0-9]{64}$"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "experiment",
+                        "resources"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "stopping",
+                        "stopped",
+                        "interrupted",
+                        "unconfirmed",
+                        "blocked",
+                        "returned",
+                        "failed"
+                      ]
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "evidenceRefs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "directionRevision": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "attempt": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "workType": {
+                      "const": "scientific_draft"
+                    },
+                    "stage": {
+                      "enum": [
+                        "queued",
+                        "drafting",
+                        "reviewing",
+                        "approved",
+                        "rejected",
+                        "blocked"
+                      ]
+                    },
+                    "jobId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "role",
+                    "status",
+                    "summary",
+                    "evidenceRefs",
+                    "directionRevision",
+                    "attempt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/jobs": {
+      "get": {
+        "operationId": "listHostJobs",
+        "summary": "查询项目的独立后台作业",
+        "responses": {
+          "200": {
+            "description": "查询项目的独立后台作业",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HostJob"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
+    "/api/jobs/updates": {
+      "get": {
+        "operationId": "listConversationReceipts",
+        "summary": "查询本项目各次后台作业办理的对话回执",
+        "responses": {
+          "200": {
+            "description": "查询本项目各次后台作业办理的对话回执",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationReceipt"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
+    "/api/jobs/visible": {
+      "post": {
+        "operationId": "confirmConversationReceiptVisible",
+        "summary": "记录原对话回执首次在可见窗口出现的服务端确认时间",
+        "responses": {
+          "200": {
+            "description": "同一作业尝试第一次可见确认的时间，刷新和重试返回相同值",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "firstVisibleAt"
+                  ],
+                  "properties": {
+                    "firstVisibleAt": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "x-max-bytes": 4096,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "projectId",
+                  "id",
+                  "attempt",
+                  "operation"
+                ],
+                "properties": {
+                  "projectId": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "operation": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/interpret": {
+      "post": {
+        "operationId": "readConversationResult",
+        "summary": "由本次对话的负责人模型一次性解读已完成实验回执",
+        "responses": {
+          "200": {
+            "description": "由本次对话的负责人模型一次性解读已完成实验回执",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "x-max-bytes": 65536,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "projectId",
+                  "id",
+                  "attempt",
+                  "operation",
+                  "model"
+                ],
+                "properties": {
+                  "projectId": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "retry": {
+                    "type": "boolean",
+                    "description": "用户主动要求重新解读此前未完成的回执"
+                  },
+                  "operation": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "model": {
+                    "$ref": "#/components/schemas/Model"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/detail": {
+      "get": {
+        "operationId": "getHostJob",
+        "summary": "读取完整的冻结执行范围和当前回执",
+        "responses": {
+          "200": {
+            "description": "读取完整的冻结执行范围和当前回执",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "job",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
+    "/api/jobs/receipt": {
+      "get": {
+        "operationId": "readHostJobReceipt",
+        "summary": "回读指定尝试的回执",
+        "responses": {
+          "200": {
+            "description": "回读指定尝试的回执",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostJobReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "job",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "attempt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/jobs/artifact": {
+      "get": {
+        "operationId": "downloadHostArtifact",
+        "summary": "下载指定尝试中已核验的产物",
+        "responses": {
+          "200": {
+            "description": "下载指定尝试中已核验的产物",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "job",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "attempt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/jobs/approve": {
+      "post": {
+        "operationId": "approveHostJob",
+        "summary": "授权冻结作业。可随 dependencies 一次确认所列环境工单，提交当前 expectedAttempt 和各依赖的 id、fingerprint、expectedAttempt",
+        "responses": {
+          "200": {
+            "description": "授权并将冻结作业送入后台队列",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "x-max-bytes": 8192,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "projectId",
+                  "id",
+                  "fingerprint"
+                ],
+                "properties": {
+                  "projectId": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "fingerprint": {
+                    "type": "string"
+                  },
+                  "expectedAttempt": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "dependencies": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "fingerprint",
+                        "expectedAttempt"
+                      ],
+                      "properties": {
+                        "id": {
+                          "$ref": "#/components/schemas/Id"
+                        },
+                        "fingerprint": {
+                          "type": "string"
+                        },
+                        "expectedAttempt": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/retry": {
+      "post": {
+        "operationId": "retryHostJob",
+        "summary": "按原授权重试原单",
+        "responses": {
+          "200": {
+            "description": "按原授权重试原单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "x-max-bytes": 8192,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "projectId",
+                  "id",
+                  "fingerprint",
+                  "expectedAttempt"
+                ],
+                "properties": {
+                  "projectId": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "fingerprint": {
+                    "type": "string"
+                  },
+                  "expectedAttempt": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/stop": {
+      "post": {
+        "operationId": "stopHostJob",
+        "summary": "停止指定的执行尝试",
+        "responses": {
+          "200": {
+            "description": "停止指定的执行尝试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "x-max-bytes": 8192,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "projectId",
+                  "id",
+                  "expectedAttempt"
+                ],
+                "properties": {
+                  "projectId": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "expectedAttempt": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/execution-task": {
+      "get": {
+        "operationId": "getExecutionTask",
+        "summary": "按本项目的研究者发言追查委托、执行和交付",
+        "responses": {
+          "200": {
+            "description": "返回有明确来源的工作记录。工单当前状态与归于本次委托的回执分列。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionTask"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "turn",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(current|Q[1-9][0-9]*)$"
+            }
+          }
+        ]
+      }
+    },
+    "/api/sidebar": {
+      "get": {
+        "operationId": "getSidebar",
+        "summary": "读取本机的项目分组与会话置顶",
+        "responses": {
+          "200": {
+            "description": "当前侧栏组织信息，未整理的会话仍可在项目列表读取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sidebar"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      },
+      "post": {
+        "operationId": "updateSidebar",
+        "summary": "建立或调整侧栏项目、会话位置与置顶",
+        "requestBody": {
+          "required": true,
+          "x-max-bytes": 4096,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SidebarChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "当前侧栏组织信息，未整理的会话仍可在项目列表读取",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sidebar"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/goal": {
+      "get": {
+        "operationId": "getResearchGoal",
+        "summary": "读取本会话的科研目标及推进状态",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "项目身份"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "科研负责人当前目标、验收条件和进展摘要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchGoal"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      },
+      "post": {
+        "operationId": "controlResearchGoal",
+        "summary": "依据当前讨论启动、暂停或恢复目标模式",
+        "requestBody": {
+          "required": true,
+          "x-max-bytes": 65536,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "action"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "action": {
+                    "enum": [
+                      "start",
+                      "resume",
+                      "pause"
+                    ]
+                  },
+                  "model": {
+                    "$ref": "#/components/schemas/Model"
+                  },
+                  "objective": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "action": {
+                          "enum": [
+                            "start",
+                            "resume"
+                          ]
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "model"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "科研负责人当前目标、验收条件和进展摘要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchGoal"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "403": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "405": {
+            "$ref": "#/components/responses/WrongMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "404": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "409": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "413": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "415": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,80}$"
+      },
+      "Hash": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "Serial": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "WriteSerial": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740990,
+        "description": "取最近读取的 serial；创建新项目时为 0。"
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "invalid_request",
+              "invalid_serial",
+              "forbidden",
+              "not_found",
+              "method_not_allowed",
+              "stale_project",
+              "project_busy",
+              "run_incomplete",
+              "payload_too_large",
+              "unsupported_media",
+              "storage_error"
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ]
+      },
+      "ProjectSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1
+          },
+          "serial": {
+            "$ref": "#/components/schemas/Serial"
+          }
+        },
+        "required": [
+          "id",
+          "goal",
+          "serial"
+        ]
+      },
+      "Checkpoint": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "const": "research-flow/1"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "round": {
+            "type": "integer"
+          },
+          "database": {
+            "type": "object"
+          },
+          "outputs": {
+            "type": "object"
+          },
+          "runId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "phase",
+          "database"
+        ]
+      },
+      "SaveProject": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1
+          },
+          "serial": {
+            "$ref": "#/components/schemas/WriteSerial"
+          },
+          "papers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Paper"
+            }
+          },
+          "cp": {
+            "$ref": "#/components/schemas/Checkpoint"
+          },
+          "sidebarGroupId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "新会话首次保存时加入的侧栏项目。既有会话通过侧栏接口移动。"
+          }
+        },
+        "required": [
+          "id",
+          "goal",
+          "papers",
+          "cp"
+        ]
+      },
+      "Project": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1
+          },
+          "serial": {
+            "$ref": "#/components/schemas/Serial"
+          },
+          "papers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Paper"
+            }
+          },
+          "cp": {
+            "$ref": "#/components/schemas/Checkpoint"
+          },
+          "lastRun": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "action": {
+                "enum": [
+                  "talk",
+                  "advance",
+                  "confirm_plan",
+                  "resume_papers",
+                  "maintenance",
+                  "provision_environment"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "running",
+                  "completed",
+                  "interrupted",
+                  "failed",
+                  "stopped"
+                ]
+              },
+              "startedAt": {
+                "type": "string"
+              },
+              "finishedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "stage": {
+                "type": "string"
+              },
+              "activity": {
+                "$ref": "#/components/schemas/ActivityHistory"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "state"
+            ]
+          },
+          "paperBatch": {
+            "type": "object"
+          },
+          "environmentOrders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentOrder"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "goal",
+          "serial",
+          "papers",
+          "cp"
+        ]
+      },
+      "Model": {
+        "type": "object",
+        "properties": {
+          "base": {
+            "type": "string",
+            "format": "uri",
+            "description": "HTTPS 服务或本机 HTTP 地址"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "writeOnly": true
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "chat-completions",
+              "anthropic-messages"
+            ],
+            "default": "chat-completions"
+          },
+          "imageInput": {
+            "type": "object",
+            "required": [
+              "projectId",
+              "session"
+            ],
+            "properties": {
+              "projectId": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "reader": {
+                "type": "object",
+                "writeOnly": true,
+                "required": [
+                  "base",
+                  "model",
+                  "token"
+                ],
+                "properties": {
+                  "base": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "HTTPS 服务或本机 HTTP 地址"
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "writeOnly": true
+                  },
+                  "protocol": {
+                    "type": "string",
+                    "enum": [
+                      "chat-completions",
+                      "anthropic-messages"
+                    ],
+                    "default": "chat-completions"
+                  }
+                },
+                "description": "备用视觉连接。兼容旧客户端显式指定独立读图服务。"
+              },
+              "routing": {
+                "enum": [
+                  "auto"
+                ],
+                "description": "auto 优先使用对话模型，仅在明确拒绝图像输入时使用 reader。省略则保留原客户端的读图策略。"
+              }
+            },
+            "description": "当前项目、模型和浏览器会话获准接收实际图片或单帧。省略时仅传文件信息。"
+          }
+        },
+        "required": [
+          "base",
+          "model",
+          "token"
+        ]
+      },
+      "Run": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "op": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serial": {
+            "$ref": "#/components/schemas/WriteSerial"
+          },
+          "model": {
+            "$ref": "#/components/schemas/Model"
+          },
+          "action": {
+            "enum": [
+              "talk",
+              "advance",
+              "confirm_plan",
+              "resume_papers",
+              "maintenance",
+              "provision_environment"
+            ]
+          },
+          "first": {
+            "type": "object",
+            "properties": {
+              "planRef": {
+                "type": "string"
+              },
+              "scope": {
+                "enum": [
+                  "prepare",
+                  "execute"
+                ]
+              },
+              "approve": {
+                "type": "boolean"
+              },
+              "expectedRevision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "amendment": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "better": {
+                    "enum": [
+                      "higher",
+                      "lower"
+                    ],
+                    "description": "配对指标的新改善方向，生成待重新确认的新提案版本。"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": [
+                      "text"
+                    ],
+                    "not": {
+                      "required": [
+                        "better"
+                      ]
+                    }
+                  },
+                  {
+                    "required": [
+                      "better",
+                      "expectedRevision"
+                    ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "key"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "text"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "additionalProperties": false
+              },
+              "experiment": {
+                "type": "object",
+                "description": "当前实验适配器使用的输入配置，供缺数据时补交。"
+              },
+              "resolution": {
+                "type": "string"
+              },
+              "nextBatch": {
+                "type": "object",
+                "description": "已有配对批次全部归档后提交的新批。沿用上一轮冻结条件，拟定下一轮待确认提案。",
+                "required": [
+                  "id",
+                  "rows"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "baseline",
+                        "candidate"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "baseline": {
+                          "type": "number"
+                        },
+                        "candidate": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "nextRound": {
+                "type": "boolean"
+              },
+              "correction": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "evidenceRefs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          },
+          "question": {
+            "type": "string"
+          },
+          "reviewAfterClose": {
+            "type": "boolean",
+            "description": "仅用于本次 talk。允许本机进程限时保留本轮模型连接，供已获准的实验尝试返回时解读。默认关闭。"
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "仅用于 talk。文档预先保存到项目，图片随本次提问提交。",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "document"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "name",
+                    "mime",
+                    "base64"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "image"
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 255
+                    },
+                    "mime": {
+                      "enum": [
+                        "image/png",
+                        "image/jpeg",
+                        "image/webp"
+                      ]
+                    },
+                    "base64": {
+                      "type": "string",
+                      "contentEncoding": "base64",
+                      "maxLength": 5592408
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "op",
+          "model",
+          "action"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "talk"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "question"
+              ],
+              "properties": {
+                "question": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "confirm_plan"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "first"
+              ],
+              "properties": {
+                "first": {
+                  "required": [
+                    "planRef"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "provision_environment"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "first"
+              ],
+              "properties": {
+                "first": {
+                  "type": "object",
+                  "required": [
+                    "ref",
+                    "fingerprint"
+                  ],
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "pattern": "^ENV[1-9][0-9]*$"
+                    },
+                    "fingerprint": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ActivityHistory": {
+        "description": "本次操作可向研究者展示的近期工作进展，按发生顺序排列。事件编号在同一 op 内递增。",
+        "type": "array",
+        "maxItems": 32,
+        "items": {
+          "type": "object",
+          "required": [
+            "id",
+            "stage",
+            "text",
+            "at"
+          ],
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "stage": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      },
+      "Status": {
+        "type": "object",
+        "properties": {
+          "serial": {
+            "$ref": "#/components/schemas/Serial"
+          },
+          "op": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "activity": {
+            "$ref": "#/components/schemas/ActivityHistory"
+          },
+          "dispatch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Dispatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environmentOrder": {
+            "$ref": "#/components/schemas/EnvironmentOrder"
+          },
+          "backgroundGoal": {
+            "type": "boolean",
+            "description": "当前项目的执行回合由目标模式发起。"
+          }
+        },
+        "required": [
+          "op",
+          "stage",
+          "dispatch"
+        ]
+      },
+      "Dispatch": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "enum": [
+                    "resources",
+                    "experiment"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "hasCode": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "role",
+                "status",
+                "label"
+              ]
+            }
+          }
+        },
+        "required": [
+          "ref",
+          "phase",
+          "rows"
+        ]
+      },
+      "EditionSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/Hash"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "string"
+          },
+          "coverage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "title"
+        ]
+      },
+      "Edition": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/Hash"
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "original": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Hash"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "questionUnits": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "article": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "experiments": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "origin": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "ref",
+          "id",
+          "title",
+          "scopes",
+          "uses",
+          "experiments"
+        ]
+      },
+      "Passage": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/Hash"
+          },
+          "title": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "object"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "body": {}
+        },
+        "required": [
+          "ref",
+          "title",
+          "scope",
+          "origin"
+        ]
+      },
+      "OpenApiDocument": {
+        "type": "object",
+        "properties": {
+          "openapi": {
+            "type": "string"
+          },
+          "info": {
+            "type": "object"
+          },
+          "paths": {
+            "type": "object"
+          },
+          "components": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "openapi",
+          "info",
+          "paths"
+        ]
+      },
+      "Stop": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "op": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ProjectIdBody": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "RunTicket": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "StoredPdf": {
+        "type": "object",
+        "properties": {
+          "hash": {
+            "$ref": "#/components/schemas/Hash"
+          }
+        },
+        "required": [
+          "hash"
+        ]
+      },
+      "Acknowledgement": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "Paper": {
+        "type": "object",
+        "description": "项目材料。工作台导入 PDF 时保存带页标的正文、覆盖范围和原件哈希。旧项目可有其他元数据。",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "公开来源地址或项目内材料标识"
+          },
+          "abstract": {
+            "type": "string",
+            "description": "实际取得的文本，可能是摘要或提取后的正文，以 coverage 为准。"
+          },
+          "coverage": {
+            "type": "string"
+          },
+          "sourceKind": {
+            "type": "string"
+          },
+          "original": {
+            "$ref": "#/components/schemas/Hash"
+          },
+          "pdf": {
+            "type": "string",
+            "description": "存在时为原 PDF 的外部地址"
+          }
+        }
+      },
+      "ExperimentHandoff": {
+        "type": "object",
+        "required": [
+          "role",
+          "nextOwner",
+          "reason",
+          "nextAction",
+          "resolved",
+          "summary",
+          "refs"
+        ],
+        "properties": {
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nextOwner": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "nextAction": {
+            "type": "string"
+          },
+          "resolved": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ExperimentTicket": {
+        "type": "object",
+        "required": [
+          "id",
+          "from",
+          "to",
+          "kind",
+          "planRef",
+          "parentId",
+          "status",
+          "label",
+          "goal",
+          "summary",
+          "refs",
+          "hold"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "prepare",
+              "execute"
+            ]
+          },
+          "planRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperimentHandoff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ExperimentBoard": {
+        "type": "object",
+        "required": [
+          "phase",
+          "active",
+          "plan",
+          "authorization",
+          "decision",
+          "lanes",
+          "handoffs",
+          "archives",
+          "hold",
+          "environmentOrders",
+          "progress",
+          "mandates"
+        ],
+        "properties": {
+          "phase": {
+            "type": "string"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "ref",
+                  "question",
+                  "executor",
+                  "protocol",
+                  "requirements",
+                  "expectations"
+                ],
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "question": {
+                    "type": "string"
+                  },
+                  "executor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "protocol": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "description": "已冻结的执行器、批次、指标和实验边界。仅包括记录中存在的字段。"
+                  },
+                  "requirements": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "key",
+                        "question"
+                      ],
+                      "properties": {
+                        "key": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "question": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "expectations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "key",
+                        "expect"
+                      ],
+                      "properties": {
+                        "key": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "expect": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "authorization": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "scope",
+                  "source",
+                  "planRef"
+                ],
+                "properties": {
+                  "scope": {
+                    "enum": [
+                      "prepare",
+                      "execute"
+                    ]
+                  },
+                  "source": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "planRef": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "text"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "authorize",
+                      "input",
+                      "decision"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lanes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role",
+                "sessionId",
+                "active",
+                "activeOrder",
+                "label",
+                "orders"
+              ],
+              "properties": {
+                "role": {
+                  "enum": [
+                    "experiment",
+                    "resources"
+                  ]
+                },
+                "sessionId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "activeOrder": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "orders": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ExperimentTicket"
+                  }
+                }
+              }
+            }
+          },
+          "handoffs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "from",
+                "to",
+                "orderId",
+                "type",
+                "label",
+                "at",
+                "planRef"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "orderId": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "planRef": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "refs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "archives": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "orderId",
+                "planRef",
+                "summary"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "orderId": {
+                  "type": "string"
+                },
+                "planRef": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "summary": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperimentHandoff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active": {
+            "type": "boolean",
+            "description": "本项目有一项正在办理的工作台操作。每岗当前子会话占用单独看 lanes[].active。"
+          },
+          "environmentOrders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentOrder"
+            }
+          },
+          "hostJobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HostJob"
+            }
+          },
+          "progress": {
+            "$ref": "#/components/schemas/WorkProgress"
+          },
+          "mandates": {
+            "type": "array",
+            "description": "按可独立验收的成果列出目标工单。子记录仅按已保存的方案、父单或运行依赖关联。",
+            "items": {
+              "$ref": "#/components/schemas/WorkMandate"
+            }
+          }
+        }
+      },
+      "EnvironmentOrder": {
+        "type": "object",
+        "required": [
+          "id",
+          "fingerprint",
+          "spec",
+          "purpose",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^ENV[1-9][0-9]*$"
+          },
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "spec": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "packages",
+              "torchChannel"
+            ],
+            "properties": {
+              "packages": {
+                "type": "array",
+                "maxItems": 32,
+                "description": "项目需要的第三方发行包。仅使用 Python 标准库时为空数组。",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "torchChannel": {
+                "type": "string",
+                "pattern": "^(cpu|pypi|cu[0-9]+)$"
+              },
+              "targetDevice": {
+                "enum": [
+                  "cpu",
+                  "cuda",
+                  "mps"
+                ],
+                "description": "张量自检须在此设备通过。省略时 cpu 和 cu 软件源分别按 CPU 和 CUDA 验收；PyPI 按可用设备实测。"
+              }
+            }
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "planning",
+              "awaiting_approval",
+              "running",
+              "ready",
+              "blocked",
+              "interrupted"
+            ],
+            "description": "planning 表示已登记 ENV 编号，宿主探测或资源岗拟案仍在办理。规格冻结后进入 awaiting_approval。"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "progress": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "stage": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          "authorization": {
+            "type": "object",
+            "required": [
+              "source",
+              "at",
+              "fingerprint"
+            ],
+            "properties": {
+              "source": {
+                "enum": [
+                  "resource_control",
+                  "director"
+                ]
+              },
+              "at": {
+                "type": "string"
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          },
+          "receipt": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "ready",
+                  "blocked",
+                  "interrupted",
+                  "stopped",
+                  "failed"
+                ]
+              },
+              "environmentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pythonVersion": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verifiedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "packages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "importName": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "torch": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              },
+              "nextAction": {
+                "type": "string"
+              }
+            }
+          },
+          "requested": {
+            "type": "object",
+            "description": "已受理的原始约束，在拟案、失败与接续中保留。",
+            "properties": {
+              "packages": {
+                "type": "array",
+                "maxItems": 32,
+                "description": "项目需要的第三方发行包。仅使用 Python 标准库时为空数组。",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "torchChannel": {
+                "type": "string",
+                "pattern": "^(cpu|pypi|cu[0-9]+)$"
+              },
+              "targetDevice": {
+                "enum": [
+                  "cpu",
+                  "cuda",
+                  "mps"
+                ],
+                "description": "张量自检须在此设备通过。省略时 cpu 和 cu 软件源分别按 CPU 和 CUDA 验收；PyPI 按可用设备实测。"
+              }
+            }
+          },
+          "mandateRefs": {
+            "type": "array",
+            "description": "在委托内请求或复用本环境的科研目标单。共用的环境可属于多项任务。",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ScientificExecution": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "本次实测的执行环境。缺少实际环境标识时为 null。旧版 Python 回执可只有 pythonVersion。",
+        "properties": {
+          "environmentRef": {
+            "type": "string"
+          },
+          "runtimeName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "运行时或设备软件的名称。"
+          },
+          "runtimeVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "该次实际使用的运行时版本。"
+          },
+          "pythonVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "interpreterRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "binarySha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environmentReceiptRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ScientificDelivery": {
+        "type": "object",
+        "description": "附加输出，与 result.json 本身分开计数。未知或缺少一致来源时为 null。",
+        "required": [
+          "declaredCount",
+          "publishedCount",
+          "reportedGeneratedCount"
+        ],
+        "properties": {
+          "declaredCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "publishedCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "reportedGeneratedCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      },
+      "ConversationReceipt": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "id",
+          "receiptRef",
+          "title",
+          "owner",
+          "capability",
+          "attempt",
+          "status",
+          "finishedAt",
+          "source",
+          "values",
+          "fileCount"
+        ],
+        "properties": {
+          "timing": {
+            "type": "object",
+            "description": "本机实测。缺少时间边界时为 null。等待前置作业包含在排队时间内。",
+            "required": [
+              "queuedAt",
+              "startedAt",
+              "firstVisibleAt",
+              "reviewStartedAt",
+              "reviewFinishedAt",
+              "queueMs",
+              "dependencyWaitMs",
+              "executionMs",
+              "receiptToVisibleMs",
+              "receiptToReviewStartMs",
+              "reviewMs"
+            ],
+            "properties": {
+              "queuedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "startedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "firstVisibleAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reviewStartedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reviewFinishedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "queueMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "dependencyWaitMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "executionMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "receiptToVisibleMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "receiptToReviewStartMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "reviewMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "receiptRef": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "decidedInTurn": {
+            "type": "string"
+          },
+          "sourceTurn": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "interrupted",
+              "stopped"
+            ]
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "fileCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "execution": {
+            "$ref": "#/components/schemas/ScientificExecution"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/ScientificDelivery"
+          },
+          "artifactNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16
+          },
+          "resultOverview": {
+            "type": "object",
+            "description": "有界的结果索引，issues 为具名分支的错误与原因，series 列出数组路径和长度，observations 给出标量读数。"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "value"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "boolean",
+                    "number"
+                  ]
+                }
+              }
+            }
+          },
+          "reviewState": {
+            "enum": [
+              "reading",
+              "reviewed",
+              "unavailable",
+              "interrupted"
+            ]
+          },
+          "interpretationScope": {
+            "enum": [
+              "receipt_fields",
+              "mandate_report",
+              "mandate_review"
+            ],
+            "description": "receipt_fields 为回执字段解读，mandate_report 为实验主管基于本次运行交回的原单报告。mandate_review 为负责人的原单验收。具体已读材料见报告引用。"
+          },
+          "interpretation": {
+            "type": "string"
+          }
+        }
+      },
+      "HostJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "projectId",
+          "capability",
+          "owner",
+          "status",
+          "attempt",
+          "fingerprint"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "readingCursor": {
+            "type": "string",
+            "description": "本作业各次回执解读状态的变更标记"
+          },
+          "projectId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "awaiting_approval",
+              "waiting_dependency",
+              "queued",
+              "running",
+              "stopping",
+              "succeeded",
+              "failed",
+              "interrupted",
+              "stopped"
+            ]
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "receiptRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manifest": {
+            "type": "object"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "execute",
+              "verify"
+            ]
+          },
+          "resourceClaims": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "mode"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "mode": {
+                  "enum": [
+                    "shared",
+                    "exclusive"
+                  ]
+                }
+              }
+            }
+          },
+          "authorization": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "progress": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "receipt": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "repairOnFailure": {
+            "type": "boolean",
+            "description": "本轮复核失败时，允许在原授权内按同一清单修复一次。"
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "capability": {
+                  "type": "string"
+                },
+                "fingerprint": {
+                  "type": "string"
+                },
+                "attempt": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "status": {
+                  "enum": [
+                    "awaiting_approval",
+                    "waiting_dependency",
+                    "queued",
+                    "running",
+                    "stopping",
+                    "succeeded",
+                    "failed",
+                    "interrupted",
+                    "stopped"
+                  ]
+                },
+                "receiptRef": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "manifest": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "dependencyReceiptRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "materials": {
+            "type": "array",
+            "description": "作业详情和指定尝试的回执按需提供的已交付文件清单。",
+            "items": {
+              "$ref": "#/components/schemas/JobMaterial"
+            }
+          }
+        }
+      },
+      "HostJobReceipt": {
+        "type": "object",
+        "required": [
+          "id",
+          "attempt",
+          "status",
+          "receiptRef",
+          "receipt"
+        ],
+        "properties": {
+          "execution": {
+            "$ref": "#/components/schemas/ScientificExecution"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/ScientificDelivery"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "interrupted",
+              "stopped"
+            ]
+          },
+          "receiptRef": {
+            "type": "string"
+          },
+          "projectId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "execute",
+              "verify"
+            ]
+          },
+          "receipt": {
+            "type": "object"
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "type": "string"
+          },
+          "repairOnFailure": {
+            "type": "boolean"
+          },
+          "repairAttempt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "materials": {
+            "type": "array",
+            "description": "作业详情和指定尝试的回执按需提供的已交付文件清单。",
+            "items": {
+              "$ref": "#/components/schemas/JobMaterial"
+            }
+          }
+        }
+      },
+      "JobMaterial": {
+        "type": "object",
+        "description": "本项目某次尝试发布的原件。formatId、kind 和 mediaType 供应用选择已安装的适配器。下载时按原回执校验字节数与指纹。",
+        "required": [
+          "id",
+          "projectId",
+          "sourceRef",
+          "name",
+          "bytes",
+          "sha256",
+          "kind",
+          "mediaType",
+          "downloadUrl"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "sourceRef": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "downloadUrl": {
+            "type": "string",
+            "pattern": "^/api/jobs/artifact[?]"
+          },
+          "formatId": {
+            "type": "string",
+            "description": "当前工作台格式目录中的标识，file 表示未知。旧回执可省略；安装或移除格式不会改变原件 id。"
+          }
+        }
+      },
+      "ExecutionTask": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "turn": {
+            "type": "string"
+          },
+          "operation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "question": {
+            "type": "string"
+          },
+          "delegations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "parent": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "goal": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "execution": {
+                  "type": "string",
+                  "enum": [
+                    "background"
+                  ]
+                },
+                "directionRevision": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "attempt": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "summary": {
+                  "type": "string",
+                  "maxLength": 650
+                },
+                "evidenceRefs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "workType": {
+                  "const": "scientific_draft"
+                },
+                "stage": {
+                  "enum": [
+                    "queued",
+                    "drafting",
+                    "reviewing",
+                    "approved",
+                    "rejected",
+                    "blocked"
+                  ]
+                },
+                "jobId": {
+                  "type": "string"
+                },
+                "stageLabel": {
+                  "type": "string"
+                },
+                "fingerprint": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "reviewSessionId": {
+                  "type": "string"
+                },
+                "draftStartedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "draftFinishedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "reviewedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "ref",
+                "from",
+                "to",
+                "parent",
+                "goal",
+                "status"
+              ]
+            }
+          },
+          "environmentOrders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "job": {
+                  "type": "string"
+                },
+                "planningStatus": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "owner": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "capability": {
+                  "type": "string"
+                },
+                "requestedHere": {
+                  "type": "boolean"
+                },
+                "current": {
+                  "type": "object",
+                  "properties": {
+                    "attempt": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "attempt",
+                    "status"
+                  ]
+                },
+                "dependencies": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Id"
+                  }
+                },
+                "decisions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "attempt": {
+                        "type": "integer"
+                      },
+                      "action": {
+                        "type": "string"
+                      },
+                      "operation": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "attempt",
+                      "action"
+                    ]
+                  }
+                },
+                "receipts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "attempt": {
+                        "type": "integer"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "ref": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "attempt",
+                      "status",
+                      "ref"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "owner",
+                "title",
+                "capability",
+                "requestedHere",
+                "current",
+                "dependencies",
+                "decisions",
+                "receipts"
+              ]
+            }
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "planOrders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "plan": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "plan",
+                "to",
+                "status"
+              ]
+            }
+          },
+          "answer": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "status",
+              "evidence"
+            ]
+          },
+          "directions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "direction": {
+                  "type": "string"
+                },
+                "mode": {
+                  "enum": [
+                    "proceed",
+                    "discuss",
+                    "prepare",
+                    "paused"
+                  ]
+                },
+                "limits": {
+                  "type": "string"
+                },
+                "sourceTurn": {
+                  "type": "string"
+                },
+                "requirements": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "item": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "kind": {
+                        "enum": [
+                          "experiment",
+                          "resource",
+                          "literature"
+                        ]
+                      },
+                      "minimumPapers": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "review": {
+                        "$ref": "#/components/schemas/DirectionRequirementReview"
+                      },
+                      "coverage": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "observation": {
+                            "type": "string"
+                          },
+                          "values": {
+                            "type": "array",
+                            "items": {
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            },
+                            "minItems": 1,
+                            "maxItems": 32
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "observation",
+                          "values"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "item",
+                      "text",
+                      "kind"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "revision",
+                "direction",
+                "mode",
+                "limits",
+                "sourceTurn",
+                "requirements"
+              ]
+            }
+          },
+          "requirementReviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectionRequirementReview"
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "turn",
+          "operation",
+          "question",
+          "delegations",
+          "environmentOrders",
+          "jobs",
+          "plans",
+          "planOrders",
+          "answer"
+        ]
+      },
+      "DirectionRequirementReview": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "item": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "enum": [
+              "supported",
+              "partial",
+              "gap"
+            ]
+          },
+          "finding": {
+            "type": "string"
+          },
+          "gap": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sourceTurn": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "observation": {
+                "type": "string"
+              },
+              "matched": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "missing": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "row": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "value": {
+                      "type": [
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "row",
+                    "key",
+                    "value"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "field",
+              "observation",
+              "matched",
+              "missing",
+              "rows"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "revision",
+          "item",
+          "status",
+          "finding",
+          "gap",
+          "refs",
+          "sourceTurn",
+          "operation",
+          "at"
+        ]
+      },
+      "Sidebar": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "archived": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "pinned"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "sessions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "groupId": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "archived": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "groupId",
+                "pinned"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "groups",
+          "sessions"
+        ],
+        "additionalProperties": false
+      },
+      "SidebarChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "createGroup"
+              },
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "updateGroup"
+              },
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "archived": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "op",
+              "id"
+            ],
+            "additionalProperties": false,
+            "minProperties": 3
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "updateSession"
+              },
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "groupId": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "archived": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "op",
+              "id"
+            ],
+            "additionalProperties": false,
+            "minProperties": 3
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "deleteGroup"
+              },
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              }
+            },
+            "required": [
+              "op",
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "WorkProgress": {
+        "type": "object",
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "enum": [
+                    "director",
+                    "experiment",
+                    "resources",
+                    "knowledge",
+                    "maintenance"
+                  ]
+                },
+                "state": {
+                  "enum": [
+                    "idle",
+                    "active",
+                    "waiting",
+                    "blocked",
+                    "interrupted",
+                    "stopped",
+                    "done"
+                  ]
+                },
+                "ref": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "role",
+                "state",
+                "ref",
+                "at",
+                "label"
+              ]
+            }
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "enum": [
+                    "director",
+                    "experiment",
+                    "resources",
+                    "knowledge",
+                    "maintenance"
+                  ]
+                },
+                "state": {
+                  "enum": [
+                    "blocked",
+                    "interrupted"
+                  ]
+                },
+                "ref": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "nextAction": {
+                  "type": "string"
+                },
+                "scope": {
+                  "enum": [
+                    "open",
+                    "receipt"
+                  ]
+                }
+              },
+              "required": [
+                "role",
+                "state",
+                "ref",
+                "at",
+                "label",
+                "id",
+                "reason",
+                "nextAction",
+                "scope"
+              ]
+            }
+          }
+        },
+        "required": [
+          "roles",
+          "alerts"
+        ]
+      },
+      "ResearchGoal": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "off",
+              "active",
+              "waiting",
+              "blocked",
+              "paused",
+              "completed"
+            ]
+          },
+          "objective": {
+            "type": "string"
+          },
+          "criterion": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "objective",
+          "criterion",
+          "note",
+          "updatedAt"
+        ]
+      },
+      "WorkMandate": {
+        "type": "object",
+        "required": [
+          "ref",
+          "kind",
+          "owner",
+          "goal",
+          "plan",
+          "deliverable",
+          "state",
+          "label",
+          "orderIds",
+          "reportRefs",
+          "environmentIds",
+          "jobIds",
+          "archiveIds"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "plan",
+              "scientific",
+              "investigation"
+            ]
+          },
+          "owner": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "deliverable": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "working",
+              "waiting",
+              "blocked",
+              "accepted",
+              "stopped",
+              "history",
+              "delivered"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "finding": {
+            "type": "string"
+          },
+          "orderIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reportRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "environmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "jobIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "archiveIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gap": {
+            "type": "string"
+          },
+          "nextAction": {
+            "type": "string"
+          },
+          "deliveryRef": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "responses": {
+      "Failure": {
+        "description": "读取 error 获取说明，按 code 判断后续操作。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "WrongMethod": {
+        "description": "请求方法不匹配。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Allow": {
+            "schema": {
+              "type": "string"
+            },
+            "description": "此资源允许的 HTTP 方法"
+          }
+        }
+      }
+    }
+  }
+}

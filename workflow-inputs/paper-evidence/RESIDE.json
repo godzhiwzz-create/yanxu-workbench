@@ -1,0 +1,18 @@
+{
+  "id": "RESIDE",
+  "versionLabel": "arXiv:1712.04143v4",
+  "sourceUrl": "https://arxiv.org/pdf/1712.04143v4",
+  "scopes": {
+    "method": {
+      "body": "作者给真实雾图测试集 RTTS 标出人、自行车、汽车、公交车和摩托车的边界框。对同一批图更换去雾方法，再用预训练检测器算五类平均精度，排除标为困难的框。",
+      "anchor": "PDF 第 9 页，No-Reference Task-driven Comparison on RTTS；第 10 页表 IX",
+      "limit": "这里评估交通相关类别。困难框被排除，最难辨认目标的表现仍需单独验证。"
+    },
+    "evaluation": {
+      "body": "表 X 中，同样改用暗通道去雾，Faster R-CNN 的 mAP 从 37.58% 升至 40.58%，YOLO-V2 却从 40.37% 降至 39.81%。去雾带来的检测变化取决于所用检测器。",
+      "anchor": "PDF 第 12 页表 X，mAP 部分，FRCNN 与 YOLO-V2 两行的 Haze、DCP 两列",
+      "limit": "两个检测器使用的训练集也有差异。此表支持各行内比较，无法单独归因于某种检测器结构。"
+    }
+  },
+  "gap": "未逐项复核主观视觉质量实验，也未获得本次参赛小目标样例所需的逐对象预测。"
+}

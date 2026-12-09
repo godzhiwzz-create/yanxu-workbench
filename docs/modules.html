@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="了解研序两种运行方式共用的科研规则，以及工作台接口、岗位工具、实验执行器和存储之间的边界。">
+  <title>模块化设计 · 研序</title>
+  <link rel="stylesheet" href="home.css">
+  <script defer src="home.js"></script>
+</head>
+<body class="chapter-page" id="top">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="site-header"><div class="wrap bar">
+    <a class="brand" href="index.html" aria-label="研序项目首页"><span class="brand-icon" aria-hidden="true">研</span>研序</a>
+    <nav class="site-nav" aria-label="项目导航"><a href="index.html">项目概览</a><a href="agents.html">Agent 编排</a><a href="knowledge.html">知识库搭建</a><a href="modules.html" aria-current="page">模块化设计</a><a href="case.html">研究实录</a></nav>
+    <a class="nav-start" href="index.html#start">开始使用 <span aria-hidden="true">↗</span></a>
+  </div></header>
+  <main class="wrap chapter" id="main" tabindex="-1">
+    <a class="back-link" href="index.html">← 项目概览</a>
+    <h1>模块化设计</h1>
+    <p class="chapter-lead">换一个模型、给课题接一台设备，或者把工单放进自己的看板，分别需要改哪里？研序把研究者的确认、岗位的决定和设备的实际输出分别记录。这里从一个动作开始，看看它们怎样在工作台里接起来。</p>
+    <div class="reading-layout">
+      <nav class="chapter-jumps" id="contents" tabindex="-1" aria-label="本页目录"><details class="toc-menu" open><summary>本页目录</summary><div class="toc-links"><a href="#editions">选择运行方式</a><a href="#handoff">跟一次方案确认</a><a href="#interfaces">接界面、模型与工具</a><a href="#extension">复算与执行器</a><a href="#recovery">恢复和迁移</a><a href="#contribute">参与开发</a></div></details></nav>
+      <div class="reading-body">
+
+    <section class="chapter-section" id="editions" tabindex="-1">
+      <h2>先选谁来运行你的研究</h2>
+      <p>两种形式都约定谁维护共享知识、负责人按哪个方向派单、实验主管要交回哪些证据。不同的是，你会在哪里看到这些材料，谁提供子任务、模型和设备访问。</p>
+      <div class="chapter-grid">
+        <div><h3>我已经在 Agent 里做研究</h3>
+          <p>解压完整工作流，在 Codex、Claude Code、Qoder 或 WorkBuddy 里打开含 <code>AGENTS.md</code> 的那层目录，连同隐藏的岗位配置一起保留。主会话担任科研负责人，调用宿主已有的模型与文件工具。你可以直接提问题，或者交给它手边的 PDF。</p>
+          <p>研究材料落在工作区的论文节点、工单、实验档案和交接摘要中，便于按文件检查和修改。子会话的寿命、能否独立派给某个主管、能否访问服务器，都取决于宿主提供的能力和授予的权限。</p>
+        </div>
+        <div><h3>我希望在一个工作台里接续</h3>
+          <p>从完整源码启动本机 App，在浏览器里讨论、看工单和读知识库。本机服务管理项目版本，OpenCode 管理岗位会话，工具负责查论文与取证。模型在工作台中配置，运行时把任务所需材料交给所选服务。</p>
+          <p>关闭后再用同一个数据目录启动，可以回到先前的项目。想给同事看一项研究，就从工作台导出该课题的 ZIP。这个主站上的案例可直接浏览，实际调用模型和读取本机设备要在运行环境中完成。</p>
+        </div>
+      </div>
+      <a class="text-link" href="index.html#start">选择工作流或独立工作台 →</a>
+    </section>
+
+    <section class="chapter-section" id="handoff" tabindex="-1">
+      <h2>同一句「先准备」，怎样传到执行端？</h2>
+      <p>假设当前方案是 <code>P1@1</code>。实验条件和要回答的问题已经商定，研究者只想先看代码与可用设备。工作台要记住研究者确认的是哪一版，以及这一版允许做到哪一步。否则，刷新页面或后来补上一份数据，都可能让这次操作变了含义。</p>
+      <dl class="fact-list">
+        <div><dt>手动接管时的请求</dt><dd>方案挂件将项目身份、刚读到的项目版本和本次操作编号送到本机服务。<code>confirm_plan</code> 指向这项确认，<code>first.planRef</code> 绑定 <code>P1@1</code>，<code>first.scope</code> 填 <code>prepare</code>。后台受理后返回 HTTP 202，界面此时可以显示正在派单。</dd></div>
+        <div><dt>调度器核对授权</dt><dd>服务检查项目状态、方案版本和范围，再把这轮工作交给派单模块。常用入口是对话。科研负责人按讨论内容选择 <code>dispatch_plan</code> 的准备或执行范围，工单记录其决定和来源发言。你只要求准备时，数据后来到齐也不会自动升级成执行。</dd></div>
+        <div><dt>岗位各自交付</dt><dd>实验准备单保存比较条件、准备的代码和核查状态。资源准备单保存实际查到的环境和仍缺的条件。二者可以并行，回执均挂在原方案下。如果一岗受阻，接续时可以复用另一岗已交付的材料。</dd></div>
+        <div><dt>工作台读回结果</dt><dd>项目检查点保存两张单及其回执。界面按服务返回的状态更新挂件，刷新后仍可查回。下一轮对话，负责人可以只取设备缺口或代码状态。实验库中的原始行，要等获得执行授权、执行器返回观测并完成相应验收后才有归档入口。</dd></div>
+      </dl>
+      <details class="disclosure"><summary>看一份实际的准备回执</summary><div class="detail-body">
+        <figure><a class="figure-link" href="assets/orders.png" data-zoom data-title="LCM 方案 P1@1 的准备单"><img src="assets/orders.png" loading="lazy" width="2070" height="1380" alt="研究者确认只做准备后，实验与资源两岗在 LCM 方案下交回各自的状态"><span>放大准备单 ↗</span></a>
+        <figcaption>LCM 实录中，实验主管交到了代码草稿，资源岗回报了执行条件。该次会话停在准备阶段。</figcaption></figure>
+      </div></details>
+    </section>
+
+    <section class="chapter-section" id="interfaces" tabindex="-1">
+      <h2>接界面、换模型、添工具，分别从哪一层进？</h2>
+      <h3>把研究进度接进自己的界面</h3>
+      <p>以下接口面向工作台同源页面或本机客户端。服务监听本机回环地址，并校验浏览器请求来源。实验室要做项目列表，可以先向运行中的工作台发 <code>GET /api/projects?view=list</code>，取得各课题的名称、编号和版本号。打开其中一个课题时再请求 <code>GET /api/project?id=…</code> 取工单和当前检查点。这样展示目录时无需把每篇论文和每行观测传给前端。</p>
+      <p>需要新增确认按钮时，可以沿用上一节的提交方式。客户端为一次请求生成唯一 <code>op</code>，以 <code>POST /api/run?background=1</code> 提交。用 <code>GET /api/status?id=…</code> 查看岗位进度，运行空闲后，再读取项目中的 <code>lastRun.op</code> 与 <code>lastRun.state</code> 确认本次结局。</p>
+      <details class="disclosure"><summary>请求发出后断线，怎样避免再派一次？</summary><div class="detail-body"><p>先用原项目与原 <code>op</code> 核对正在运行或最近结束的操作。若收到 <code>409 stale_project</code>，重读项目和方案版本，再决定是否提交新的动作。已失败的准备单要主动接续时，针对同一份方案使用最新 <code>serial</code> 和新的 <code>op</code>。运行时只保留近期操作身份，长期回查要用工单和实验编号。</p></div></details>
+      <a class="text-link" href="openapi.json" download>下载工作台 OpenAPI 契约 ↓</a>
+      <h3 id="model-connections">在对话里切换模型，按需要连接读图服务</h3>
+      <p>在「设置 → 模型与连接」管理服务商，例如 DeepSeek、Kimi 或 MiniMax，也可以填入兼容接口。负责人需要支持工具调用的模型。输入框下的模型菜单支持搜索、收藏和切换；新增服务商后，可以继续用当前模型完成手头的讨论。</p>
+      <figure><a class="figure-link" href="assets/workbench-models.png" data-zoom data-title="工作台设置 · 模型与连接"><img src="assets/workbench-models.png" width="1560" height="900" loading="lazy" alt="模型与连接设置中，对话模型与备用读图模型有各自的配置入口"><span>放大模型设置 ↗</span></a><figcaption>一份全新工作区的设置。对话模型优先接收图片；需要备用路径时，在「图像识别」中连接视觉服务。</figcaption></figure>
+      <p>App 支持 Chat Completions 与 Anthropic Messages。刷新后保留连接资料，密钥需重新填写。便携工作流直接使用所在宿主的模型与工具。</p>
+      <h3>让负责人多会做一件事</h3>
+      <p>以会话里的比较卡为例。<code>list_widgets</code> 先读已有卡片，<code>put_widget</code> 用同一编号更新比较项。前者只读，后者通过统一的内容与引用校验后，才把卡写入项目。研究者在工作面板里展开详情，也可以收起面板，把空间留给对话。新增工具可以沿这条分工走，让模型选择何时用、工具核对能写什么、界面只表现写入后的记录。</p>
+      <details class="disclosure"><summary>开发者如何注册和核对一个工具？</summary><div class="detail-body"><p>参考 <code>app/opencode/widget-tools.mjs</code>，在对应模块声明名称、说明、Zod 输入约束和处理函数，再由 <code>app/opencode/research.mjs</code> 装配。工具只供负责人使用时用 <code>directorTool</code>，后台论文批次也确需使用时用 <code>sharedTool</code>。这两类注册直接影响该轮 MCP 工具目录。</p><p>在完整源码中运行 <code>npm run test:opencode</code> 可检查真实工具发现、角色权限、会话接续等路径。该组测试使用本地模型替身。模型能否理解新工具的使用时机，仍要用实际研究问题验证。</p></div></details>
+    </section>
+
+    <section class="chapter-section" id="extension" tabindex="-1">
+      <h2>拆开一个能复算的执行器</h2>
+      <p>仓库随附一份配对查询耗时样例。输入是两套索引在同一条查询上的毫秒数。研究者想知道“平均变快了，有没有哪条反而变慢”。执行器必须保留每条查询的身份和方向，负责人才能追问那条例外。</p>
+      <div class="chapter-grid">
+        <div><h3>协议冻结了什么</h3><p><code>protocol</code> 固定批次、指标、单位、改善方向、行数和输入指纹。本例选「耗时越低越好」。<code>inspect</code> 重新从输入核对这些条件。把另一批数据误放进来，或中途改了指标方向，都会在执行前暴露出来。</p></div>
+        <div><h3>回执怎样支撑回答</h3><p><code>run</code> 给每行计算「候选减基线」，同时保留两端原值。A 批四条查询，基线平均 23 ms，候选平均 20 ms，但 Q02 从 18 ms 升至 19 ms。<code>measure</code> 把可回答的验收问题连到指标或原始行。若追问 Q02 变慢是否因为缓存未命中，还需要另采缓存数据。</p></div>
+      </div>
+      <div class="worked-example">
+        <h3>平均值下藏着哪一条例外？</h3>
+        <p id="sample-note">随包的四条示例查询。单位是毫秒，差量按候选减基线计算，越低越好。</p>
+        <label class="row-filter"><input type="checkbox" id="only-slower"> 只看比基线慢的查询</label>
+        <table aria-describedby="sample-note"><caption class="sr">A 批配对耗时示例</caption>
+          <thead><tr><th scope="col">查询</th><th scope="col">基线</th><th scope="col">候选</th><th scope="col">差量</th></tr></thead>
+          <tbody>
+            <tr class="faster"><th scope="row">Q01</th><td>20</td><td>16</td><td>−4</td></tr>
+            <tr><th scope="row">Q02</th><td>18</td><td>19</td><td>+1</td></tr>
+            <tr class="faster"><th scope="row">Q03</th><td>31</td><td>24</td><td>−7</td></tr>
+            <tr class="faster"><th scope="row">Q04</th><td>23</td><td>21</td><td>−2</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details class="disclosure"><summary>用仓库里的四行数据亲自核一遍</summary><div class="detail-body">
+        <p>在安装了所需 Node.js 的完整源码根目录，启动 <code>node</code>，将下面代码贴入交互提示符。它只读附带的示例并在本机复算，无需模型密钥。</p>
+        <pre><code>const { loadProject } = await import('./bin/project-inputs.mjs')
+const { pairedValues } = await import('./app/workflow/adapters/paired-values.mjs')
+const project = await loadProject('examples/paired-latency/project.json')
+const adapter = pairedValues(project.experiment)
+const protocol = await adapter.protocol(1)
+await adapter.inspect(protocol)
+const result = adapter.run(protocol)
+console.table(result.rows)
+console.log(result.metrics)</code></pre>
+        <p>在 <code>examples/paired-latency/data/batch-a.csv</code> 可核对四条输入。输出应为三条改善、一条退步，平均差量 −3 ms。这是随包构造的计时样本。要看一份从研究问题到归档的独立 App 复算教程，可以改用 LCM 论文表值。</p>
+        <a href="cpu-trial.md" download>下载独立工作台 CPU 复算教程 ↓</a>
+      </div></details>
+      <h3>接入实验室设备时沿用什么</h3>
+      <p>宿主给 <code>createWorkflow</code> 传入按类型注册的 <code>adapters</code> 工厂。项目记录实验类型和参数，恢复时宿主再装配相应实现。新执行器应给出本批目标、应答问题、原始行字段与身份，并实现同样的 <code>protocol</code>、<code>inspect</code>、<code>run</code>、<code>measure</code> 四个环节。模型可以提出不同解释，执行器始终对它实际采集的数据负责。</p>
+      <p>领域引擎可以接收扩展工厂。要让研究者从 CLI 或工作台选用它，还须在对应入口接通项目配置和装配。目前 CLI 项目读取器接受 <code>paired-values</code>。新增类型或指标时，要从实际入口运行一次，再从看板按引用回读新指标和原始行。</p>
+      <p>例如要把任务发往 SSH／GPU 队列，开发者还需接入作业提交、作业编号、日志与原始结果回收，实际验证断线后能找到同一任务。资源主管发现了显卡、或者实验主管交付了可下载的代码，都只能证明相应的准备工作已完成。</p>
+    </section>
+
+    <section class="chapter-section" id="recovery" tabindex="-1">
+      <h2>换一台电脑，哪些内容能带走？</h2>
+      <p>研究者在会话里引用的一个数字，可能来自本项目的原始行，也可能来自共享库中的某版论文。独立 App 分开保存课题进度、共享证据和 PDF 原件，各自有稳定的身份。把单个课题交给同事和搬迁整台工作站，各有合适的导出方式。</p>
+      <dl class="fact-list">
+        <div><dt>单个课题</dt><dd>工作台导出的 ZIP 内含项目记录以及项目所引用、已保存的 PDF 原件。导入会创建独立项目与新的岗位会话。原讨论只保存过一段引用时，恢复的证据覆盖到那一段。PDF 原件随包提供时，可继续核对其他页。要让同事重看聊天里的原图或复算实验，还需另外保存图片、实验输出和原始日志。导出前可用 <code>GET /api/backup-scope?id=…</code> 看清本次实际包含的范围。</dd></div>
+        <div><dt>整套环境</dt><dd>要连同共享库和 OpenCode 原生会话迁移，先停止服务，再复制完整数据目录。默认在 <code>~/.yanxu/opencode/</code>，也可以通过 <code>YANXU_OPENCODE_HOME</code> 指定。如果用 <code>YANXU_LIBRARY_DIR</code> 把共享库放在别处，要同时复制该目录，并在新环境重新指向它。项目库和共享库分别用 SQLite 保存，PDF 原件按 SHA-256 指纹寻址。新环境重新提供自己的模型连接。</dd></div>
+        <div><dt>升级后核对</dt><dd>项目库和共享库分别在事务内升级结构，失败时该库回滚。旧程序遇到更新的库版本会提示使用对应版本。升级或迁移后可选一篇论文核对固定版次和原页，再选一个已归档实验核对协议与原始行。两者都可回查，才说明这项课题的讨论依据一起迁移了。</dd></div>
+      </dl>
+      <div class="related-links"><a href="knowledge.html">了解论文引用和实验回链 →</a><a href="agents.html">了解工单和岗位回执 →</a></div>
+    </section>
+    <section class="chapter-section" id="contribute" tabindex="-1">
+      <h2>从一次能复现的使用问题开始贡献</h2>
+      <p>例如，你给负责人一篇扫描论文，希望它读表格。若对话模型拒收图片，备用连接应能读到同一页，回答也应回到原问题。反馈这类问题时，附公开样页、操作步骤、模型名称和错误码，维护者就能沿同一条路径复现。</p>
+      <p>完整源码里的 <code>CONTRIBUTING.md</code> 对照模块列出了维护位置。修改后用 <code>npm run verify</code> 检查工作流、OpenCode 岗位交接、备份与交付包。自动化模型回归可在没有个人密钥的环境执行。提交 PR 时写清实际验证的入口，以及还需在哪些设备或服务上复测。</p>
+      <a class="text-link" href="index.html#start">获取完整源码与工作流 →</a>
+    </section>
+        <a class="return-contents" href="#contents">回到本页目录 ↑</a>
+      </div>
+    </div>
+  </main>
+  <footer class="site-footer"><div class="wrap foot"><a class="foot-brand" href="index.html">研序</a><span>开源科研工作台</span><div><a href="../README.md" download>项目说明</a><a href="../LICENSE">MIT 许可</a><a href="#top">回到顶部 ↑</a></div></div></footer>
+  <dialog id="zoom" aria-labelledby="zoom-title"><div class="zoom-bar"><h2 id="zoom-title">查看原图</h2><form method="dialog"><button type="submit" autofocus aria-label="关闭原图">关闭 <span aria-hidden="true">×</span></button></form></div><div class="zoom-scroll"><img id="zoom-img" alt=""></div><a id="zoom-source" href="#main" target="_blank" rel="noopener">单独打开原图 ↗</a></dialog>
+</body>
+</html>
