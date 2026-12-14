@@ -64,3 +64,6 @@ console.log('班底 ZIP、文本启动包与本地下载一致；四宿主岗位
 const windows = process.platform === 'win32';
 execFileSync(windows ? 'python' : 'python3', ['-I','-B',fileURLToPath(new URL('acceptance/portable-project-check.py', root))],
   {stdio:'inherit'});
+
+execFileSync(windows ? 'python' : 'python3', ['-I','-B','-X','utf8',fileURLToPath(new URL('acceptance/team-sessions-check.py', root))],
+  {stdio:'inherit'});

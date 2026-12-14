@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
 import uuid
 
@@ -215,7 +216,11 @@ def main():
     parser.add_argument("command", choices=["init", "check"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--library", help="研究者已指定的共享论文库目录或索引文件")
+    parser.add_argument("--host", choices=("codex", "claude", "qoder", "workbuddy"),
+                        help="初始化后在指定宿主建队或接续原会话")
     args = parser.parse_args()
+    if args.host and args.command != "init":
+        parser.error("check 只核对文件，不能启动会话")
     try:
         root = destination(args.directory)
         result = (install(root, args.library) if args.command == "init"
@@ -223,6 +228,18 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print("未完成核对 · " + str(error), file=sys.stderr)
         return 1
+    if args.host:
+        if result["needs_identity"]:
+            print("请把模板安装到独立研究目录后再建队", file=sys.stderr)
+            return 1
+        proc = subprocess.run([sys.executable, "-I", "-B", str(SOURCE / "team.py"), "connect",
+                               "--host", args.host, "--project", result["project"]],
+                              stdout=subprocess.PIPE)
+        if proc.stdout:
+            result["team"] = json.loads(proc.stdout)
+            result["delegation"] = "verified" if result["team"]["team_verified"] else "incomplete"
+        print(json.dumps(result))
+        return proc.returncode or int(result["delegation"] != "verified")
     print(json.dumps(result))
     return 0
 
