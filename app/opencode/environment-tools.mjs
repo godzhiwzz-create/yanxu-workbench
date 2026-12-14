@@ -4,6 +4,7 @@ import {z} from 'zod';
 import {assertDirectionAllowsWork,directionAllowsWork} from '../workflow/research-direction.mjs';
 import {activityExcerpt} from '../workflow/activity-excerpt.mjs';
 import {inspectLocalHardware} from './local-hardware.mjs';
+import {hardwareView} from '../workflow/memory-facts.mjs';
 import {environmentProbeDevice,inspectPythonHost,normalizeEnvironmentSpec} from './python-environment.mjs';
 import {createToolServer,shortText} from './tool-server.mjs';
 import {keepEvidence} from './evidence-cache.mjs';
@@ -49,6 +50,7 @@ export function registerEnvironmentTools(server,context,supplied,workers={}){
   const row=byId(viewProject,ref);
   if(!row)throw Error('本项目找不到该环境工单。');
   const {lastReadyCheck,...view}=row;
+  if(view.facts?.device)view.facts={...view.facts,device:hardwareView(view.facts.device)};
   return structuredClone(view);
  }
  function archivePlanningIssue(order,receipt){

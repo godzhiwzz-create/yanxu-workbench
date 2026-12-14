@@ -5,6 +5,7 @@ import {formalOrderPlanRef as planOf} from './plan-mandate.mjs';
 import {scientificDraftFacts} from './scientific-draft.mjs';
 import {currentPlanRef} from './plan-dispatch.mjs';
 import {resourcePreparationSummary} from './preparation-order.mjs';
+import {memoryFacts} from './memory-facts.mjs';
 import {activityExcerpt} from './activity-excerpt.mjs';
 import {isUncheckedPreparation} from './store.mjs';
 import {canConsult} from './handoff.mjs';
@@ -75,7 +76,7 @@ function graphicsSummary(graphics){
  if(!graphics.devices.length)return '本次查询未返回 GPU';
  return graphics.devices.map(device=>{
   const memory=Number.isFinite(device.totalMiB)?device.totalMiB+' MiB 显存':device.memory||device.memoryType;
-  const free=Number.isFinite(device.freeMiB)?'可用 '+device.freeMiB+' MiB':null;
+  const free=Number.isFinite(device.freeMiB)?'瞬时空闲显存 '+device.freeMiB+' MiB':null;
   return [brief(device.model),memory,free].filter(Boolean).join(' · ');
  }).filter(Boolean).join('，');
 }
@@ -142,6 +143,7 @@ export function environmentBoardOrder(order){
  const {id,from,recipient,purpose,status,requested,spec,fingerprint,authorization,progress,receipt,receiptRef,createdAt,updatedAt}=order;
  const facts=order.facts&&{python:order.facts.python,device:order.facts.device&&{
   platform:order.facts.device.platform,architecture:order.facts.device.architecture,cpuModel:order.facts.device.cpuModel,
+  ...memoryFacts(order.facts.device),
   graphics:order.facts.device.graphics,workspaceDiskFreeBytes:order.facts.device.workspaceDiskFreeBytes,capturedAt:order.facts.device.capturedAt
  }};
  return {id,from,recipient,purpose,status,requested,spec,fingerprint,authorization,progress,receipt,receiptRef,createdAt,updatedAt,facts,...(order.mandateRefs?.length?{mandateRefs:order.mandateRefs}:{}),

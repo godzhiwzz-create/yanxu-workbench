@@ -27,7 +27,7 @@ const stop=new Set(['的','了','和','在','是','与','有','吗','能','为�
 function tokens(text){
  return [...new Set([...segmenter.segment(normalize(text))].filter(t=>t.isWordLike&&!stop.has(t.segment)).map(t=>t.segment))];
 }
-export function matchUnits(query,editions,limit=3){
+export function rankUnits(query,editions){
  const words=tokens(query);if(!words.length)return [];
  const hits=[];
  for(const {ref,title,units,scopes} of editions){
@@ -40,10 +40,17 @@ export function matchUnits(query,editions,limit=3){
    hits.push({score,ref,title,unit,scopes});
   }
  }
- hits.sort((a,b)=>b.score-a.score);
- if(!hits.length)return [];
- return hits.filter(hit=>hit.score>=hits[0].score/2).slice(0,limit).map(({ref,title,unit,scopes})=>{
+ return hits.sort((a,b)=>b.score-a.score);
+}
+export function unitSummaries(hits){
+ return hits.map(({ref,title,unit,scopes})=>{
   const reading=scopes?reviewedUnit(unit,scopedComparisons(scopes)):unit;
   return {edition:ref,title,...reading,numericReview:reading.numericReview||numericReview(),refs:unit.refs.map(key=>ref+'/'+key)};
  });
+}
+
+// Discussion needs a short, high-scoring preview. The directory paginates every match.
+export function matchUnits(query,editions,limit=3){
+ const hits=rankUnits(query,editions);
+ return unitSummaries(hits.slice(0,limit).filter(hit=>hit.score>=hits[0].score/2));
 }

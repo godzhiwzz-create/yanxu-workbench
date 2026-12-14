@@ -3,8 +3,8 @@ import {browserVault,readerNode} from '../app/workflow/vault.mjs';
 import {hosted,request} from './host.mjs';
 
 const isVault=()=>location.hash==='#knowledge'||location.hash.startsWith('#knowledge/');
-export function createVault({projects,saveReaderProject,defaultCatalog,onReturn,onProject,onMode}){
- let local,opened=false;
+export function createVault({projects,saveReaderProject,defaultCatalog,onProject,getQueue}){
+ let local,opened=false,timer;
  const source=hosted?{
   catalog:()=>request('library'),
   async note(ref){
@@ -48,10 +48,17 @@ export function createVault({projects,saveReaderProject,defaultCatalog,onReturn,
  const ui=mountKnowledgeUI(document.getElementById('vault'),{source,onOpenProject:onProject,
   hrefFor,onSelect:(ref,view)=>{const hash=hrefFor(ref,view);if(location.hash===hash)void ui.show(ref,view);else location.hash=hash;},
   storageKey:'yanxu.vault.saved.'+(hosted?'host':'browser')});
- document.getElementById('openVault').onclick=()=>{if(!isVault())location.hash='knowledge';else ui.browse();};
- document.getElementById('backToChat').onclick=onReturn;
- return {isVault,async route(){
-  const visible=isVault(),entering=visible&&!opened;opened=visible;onMode(visible);
-  if(visible){const params=new URLSearchParams(location.hash.slice(11));await ui.show(params.get('ref'),{refresh:entering,...(entering&&defaultCatalog?{onlySaved:defaultCatalog()==='saved'}:{}),topic:params.get('topic'),section:params.get('section')});}
+ function syncQueue(){if(opened&&getQueue)ui.setQueue(getQueue());}
+ function refresh(){if(opened&&!document.hidden){syncQueue();void ui.refreshCatalog();}}
+ document.addEventListener('visibilitychange',refresh);
+ return {isVault,refresh,syncQueue,revealQueue:ui.revealQueue,browse(){ui.browse();void ui.refreshCatalog(true);},async route(){
+  const visible=isVault(),entering=visible&&!opened;opened=visible;
+  clearInterval(timer);
+  if(visible&&hosted)timer=setInterval(refresh,12000);
+  if(visible){
+   syncQueue();
+   const params=new URLSearchParams(location.hash.slice(11));
+   await ui.show(params.get('ref'),{refresh:entering,...(entering&&defaultCatalog?{onlySaved:defaultCatalog()==='saved'}:{}),topic:params.get('topic'),section:params.get('section')});
+  }
  }};
 }

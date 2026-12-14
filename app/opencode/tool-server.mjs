@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import {isReviewDiagnostic} from '../workflow/tool-diagnostics.mjs';
+import {toolCatalog} from './tool-catalog.mjs';
+import {isReviewDiagnostic,isPaperDiagnostic} from '../workflow/tool-diagnostics.mjs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -53,14 +54,14 @@ function transportFailure(error) {
   }
 }
 
-export function createToolServer({ role = 'director', reportOnly = false, signal, note, timing, allowedTools, foregroundClosed, onReceiptSent }) {
+export function createToolServer({ role = 'director', reportOnly = false, signal, note, timing, allowedTools, foregroundClosed, onReceiptSent, activeTools }) {
   const definitions = new Map();
   const log = [];
   let tail = Promise.resolve();
 
   function sharedTool(name, description, inputSchema, execute, legacyFields, options) {
     if (allowedTools && !allowedTools.has(name)) return;
-    if (definitions.has(name)) throw Error('科研工具重复注册：' + name);
+    if (definitions.has(name)||['describe_tool','use_tool'].includes(name)) throw Error('科研工具重复注册：' + name);
     const published = z.strictObject(inputSchema);
     const schema = legacyFields ? published.extend(legacyFields) : published;
     definitions.set(name, {
@@ -148,12 +149,13 @@ export function createToolServer({ role = 'director', reportOnly = false, signal
           return toolError({code,tool:name,execution:'started',receipt:'unconfirmed',
             next:'先核对项目已保存的记录、工单或阅读进度。读取可从缺口接续，已登记的工作沿用原单。'});
         }
-        const review=name==='review_direction_requirement'&&isReviewDiagnostic(error?.code);
-        const domain=review?error.code:['not_found','invalid_request','stale_project','forbidden','storage_error'].includes(error?.code)?error.code:'domain_error';
+        const actionable=(name==='review_direction_requirement'&&isReviewDiagnostic(error?.code))||
+          (name==='read_paper'&&isPaperDiagnostic(error?.code));
+        const domain=actionable?error.code:['not_found','invalid_request','stale_project','forbidden','storage_error'].includes(error?.code)?error.code:'domain_error';
         note('tool_failed',{tool:name,role,code:domain});
         const message = error instanceof Error ? error.message : String(error);
         log.push(name + ' · ' + domain);
-        if(review)return toolError({code:domain,tool:name,execution:'not_recorded',message,...error.recovery});
+        if(actionable)return toolError({code:domain,tool:name,execution:'not_recorded',message,...error.recovery});
         return toolError(message);
       }finally{finishTiming?.();}
     });
@@ -163,16 +165,31 @@ export function createToolServer({ role = 'director', reportOnly = false, signal
 
   async function serve(req, res, body) {
     const server = new Server({name:'yanxu-research',version:'1'},{capabilities:{tools:{}}});
-    server.setRequestHandler(ListToolsRequestSchema, () => ({tools:Array.from(definitions.values(),tool=>tool.definition)}));
+    const {tools,deferred}=toolCatalog(definitions,activeTools);
+    server.setRequestHandler(ListToolsRequestSchema, () => ({tools}));
     server.setRequestHandler(CallToolRequestSchema, async ({params}, extra) => {
-      const {name} = params, tool = definitions.get(name);
+      let {name,arguments:args={}}=params;
+      if(deferred&&['describe_tool','use_tool'].includes(name)){
+        const describe=name==='describe_tool';
+        if(!deferred.has(args.name)||Object.keys(args).some(key=>key!=='name'&&(describe||key!=='args'))||
+            (!describe&&(!args.args||typeof args.args!=='object'||Array.isArray(args.args)))){
+          note('tool_invalid_arguments',{tool:name,role,code:'invalid_arguments'});
+          return toolError({code:'invalid_arguments',execution:'not_started',next:'从 describe_tool 选择扩展名，执行时将参数放入 args 对象。'});
+        }
+        if(describe)return {content:[{type:'text',text:JSON.stringify(definitions.get(args.name).definition)}]};
+        name=args.name;
+        args=args.args;
+      }
+      // Resolve the canonical definition before parsing or scheduling. Both paths
+      // share transport diagnostics, serialized writes and post-delivery citations.
+      const tool = definitions.get(name);
       if (!tool) {
         note('tool_invalid_arguments',{tool:'tools_call',role,code:'unavailable_tool'});
         return toolError('Tool not found. 请从本岗位的 tools/list 选择工具。');
       }
-      const checked = await tool.schema.safeParseAsync(params.arguments ?? {});
+      const checked = await tool.schema.safeParseAsync(args);
       if (!checked.success) {
-        const issues=argumentIssues(checked.error,tool.definition.inputSchema,params.arguments ?? {});
+        const issues=argumentIssues(checked.error,tool.definition.inputSchema,args);
         note('tool_invalid_arguments',{tool:name,role,code:'invalid_arguments',issues});
         log.push(name + ' · 参数不符合工具说明，未执行');
         return toolError({

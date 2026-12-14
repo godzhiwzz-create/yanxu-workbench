@@ -9,7 +9,7 @@
  --warn:light-dark(#825417,#e1b16e); --warn-bg:light-dark(#fcf5e9,#302a22);
  --ok:light-dark(#347958,#86b99c); --user-bg:light-dark(#e2edff,#1d416c); --user-ink:light-dark(#173451,#f3f7ff);
  --kb-ink:var(--ink);--kb-paper:var(--paper);--kb-rail:var(--rail);--kb-muted:var(--muted);--kb-border:var(--line);--kb-accent:var(--accent);--kb-selected:var(--selected);
- --col: min(710px, 100%); --rail-width: clamp(244px,19.5vw,340px);
+ --col: min(710px, 100%); --rail-width: clamp(232px,19vw,292px);
  font: 15px/1.6 "Instrument Sans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
  color: var(--ink); background: var(--paper);
 }
@@ -24,12 +24,23 @@ button:disabled {cursor:default}
 :focus-visible {outline:2px solid var(--muted);outline-offset:3px}
 .icon {width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .icon-btn {display:grid;place-items:center;width:36px;height:36px;padding:0}
-#sidebar {background:var(--rail);padding:18px 12px 14px;display:flex;flex-direction:column;min-height:0}
-.brand {display:flex;align-items:center;gap:10px;padding:4px 10px;font-size:19px;letter-spacing:-.04em}
-.mark {display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--primary);color:#fff;font:600 17px/1 "Songti SC",serif}
-.nav-btn {display:flex;align-items:center;gap:10px;text-align:left;width:100%;padding:8px 10px;font-size:14px}
-#newProject {margin-top:21px;font-weight:550}
-.history {min-height:0;flex:1;overflow:auto;margin-top:25px}
+#sidebar {display:flex;flex-direction:column;gap:0;min-width:0;min-height:0;padding:10px;background:var(--rail);overflow:hidden}
+.sidebar-head,.brand,.nav-btn {display:flex;align-items:center}
+.sidebar-head {justify-content:space-between;min-height:38px;margin:0 1px 12px}
+.brand {gap:9px;padding:5px 8px;font-size:16px;letter-spacing:-.03em}
+.brand strong {font-weight:620}
+.mark {display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:8px;background:var(--ink);color:var(--paper);font:600 16px/1 "Songti SC",serif}
+#compactHome {display:none;padding:0}
+#compactHome:hover {opacity:.8;background:var(--ink)}
+.folded #compactHome {display:grid}
+#foldSidebar {width:32px;height:32px;color:var(--muted)}
+@media(min-width:761px){body:not(.folded) #menu{display:none}}
+.primary-nav {display:grid;gap:1px}
+.nav-btn {gap:11px;text-align:left;width:100%;padding:7px 10px;font-size:14px;min-height:36px;font-weight:460}
+.nav-btn .icon {width:17px;height:17px}
+.nav-btn:not(:disabled):hover,.nav-btn[aria-current=page],.brand[aria-current=page] {background:var(--selected)}
+.nav-btn:disabled {opacity:.55}
+.history {min-height:0;flex:1;overflow:auto;margin-top:20px;scrollbar-width:thin}
 .history h2 {color:var(--muted);font-size:12px;font-weight:500;margin:0 10px 6px}
 .history-heading {display:flex;align-items:center;justify-content:space-between;margin:0 4px 4px 0}
 .history-heading h2 {margin-bottom:0;font-weight:600}
@@ -41,7 +52,7 @@ button:disabled {cursor:default}
 #projects ul,#pinnedSessions ul {list-style:none;padding:0;margin:0}
 .directory-row {display:flex;align-items:center;gap:1px;min-width:0;border-radius:7px}
 .directory-row:hover,.directory-row:focus-within {background:var(--hover)}
-.directory-row.is-current {background:var(--hover);color:var(--ink)}
+.directory-row.is-current {background:var(--selected);color:var(--ink)}
 .directory-row .group-toggle,.directory-row .session-link {display:flex;align-items:center;gap:6px;min-width:0;flex:1;min-height:34px;text-align:left;padding:5px 6px;font-size:13px}
 .directory-row .group-toggle {font-weight:550}
 .directory-row .group-toggle>.icon:first-child {width:11px;height:11px;transition:transform .12s}
@@ -64,7 +75,7 @@ button:disabled {cursor:default}
 #directoryDialog [role=alert] {padding:5px;color:var(--warn)}
 #conversationGroup {max-width:22ch;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
 #conversationGroup::after {content:' /';color:var(--muted)}
-body:is(.vault-mode,.experiment-mode) #conversationGroup {display:none}
+body:is(.vault-mode,.experiment-mode,.home-mode) #conversationGroup {display:none}
 @media(hover:hover) and (pointer:fine){
  .row-action {width:0;opacity:0;overflow:hidden;transition:opacity .12s}
  .directory-row:is(:hover,:focus-within) .row-action {width:24px;opacity:1}
@@ -75,7 +86,8 @@ body:is(.vault-mode,.experiment-mode) #conversationGroup {display:none}
 }
 @media(max-width:760px){#conversationGroup{max-width:22vw}}
 @media(prefers-reduced-motion:reduce){.row-action,.group-toggle>.icon{transition:none}}
-#sidebar footer {padding-top:10px;color:var(--muted)}
+#sidebar footer {border-top:1px solid var(--line);margin-top:8px;padding-top:7px;color:var(--muted)}
+#sidebar footer .nav-btn {font-size:13px;min-height:34px}
 main {height:100dvh;display:flex;min-width:0;min-height:0;flex-direction:column}
 .top {display:flex;align-items:center;gap:10px;padding:10px 20px;min-height:56px;font-weight:520;font-size:14px}
 .top .icon-btn {width:32px;height:32px;color:var(--muted)}
@@ -131,8 +143,11 @@ dialog .buttons button:last-child {background:var(--primary);color:#fff}
 @media(max-width:760px){
  body,body.folded {display:block}
  #sidebar,.folded #sidebar {display:none}
- .drawer-open #sidebar {display:flex;position:fixed;inset:56px auto 0 0;width:min(260px,84vw);z-index:3}
- .drawer-open #scrim {display:block;position:fixed;inset:56px 0 0;width:100%;background:#18201a33;border-radius:0;z-index:2}
+ #compactHome {display:grid}
+ body.drawer-open #sidebar {display:flex;position:fixed;inset:0 auto 0 0;width:min(296px,86vw);z-index:7;padding-block:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-bottom))}
+ .nav-btn {min-height:42px}
+ .drawer-open #sidebar footer .nav-btn {min-height:40px}
+ .drawer-open #scrim {display:block;position:fixed;inset:0;width:100%;background:#18201a48;border-radius:0;z-index:6}
  .top {padding-inline:12px}
  .reading,.compose {width:calc(100% - 28px)}
  #active {scrollbar-gutter:auto}
@@ -283,6 +298,15 @@ body.vault-mode #sideWidgets {display:none}
 .run-steps li {position:relative;padding:0 0 6px 12px;border-left:1px solid var(--line);font-size:13px;line-height:1.5}
 .run-steps li::before {content:'';position:absolute;left:-3px;top:.55em;height:5px;width:5px;background:var(--muted);border-radius:50%}
 .turn-history {margin:0 0 12px;line-height:1.6}
+#vaultProgress {margin-inline-start:auto;font-size:11px;color:var(--accent);font-variant-numeric:tabular-nums}
+[data-reading-progress] {display:grid;grid-template-columns:minmax(0,1fr) 12px;align-items:center;gap:2px 10px;margin:0 0 15px;max-width:100%;text-align:left;padding:7px 11px;background:var(--surface);border-radius:10px;color:var(--accent);font-size:13px;font-variant-numeric:tabular-nums}
+[data-reading-progress][hidden] {display:none}
+[data-reading-progress]::after {content:'›';grid-area:1/2;font-size:17px;line-height:1;color:var(--muted)}
+[data-reading-progress] small {grid-column:1/-1;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+[data-reading-progress] small:empty {display:none}
+[data-reading-progress][data-state=failed] {color:var(--warn)}
+.turn-history [data-reading-progress] {margin:3px 0 8px;padding:4px 7px;background:transparent}
+.turn-history [data-reading-progress]:hover {background:var(--hover)}
 .turn-history > summary {
  display:flex;align-items:center;gap:9px;width:fit-content;max-width:100%;min-height:30px;
  list-style:none;border-radius:4px;color:var(--muted);font-size:13px;
@@ -300,7 +324,6 @@ body.vault-mode #sideWidgets {display:none}
 .turn-history .turn-tools {margin-top:3px}
 #recentSteps:not([hidden]) + .activity-line {margin-top:0}
 #earlierSteps {max-height:30dvh;overflow:auto;padding-left:3px;margin-left:2px}
-.turn-history>summary>b,#liveDiagnostics>summary{font-weight:550;color:var(--warn)}
 .run-diagnostics{margin:8px 0 12px;border:1px solid var(--warn-bg);border-radius:8px;padding:10px 13px;background:var(--surface);color:var(--ink)}
 .run-diagnostics header,.diagnostic-title{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .run-diagnostics header{justify-content:space-between}.run-diagnostics header strong{font-size:13px;color:var(--warn)}
@@ -379,22 +402,20 @@ body.vault-mode #sideWidgets {display:none}
 /* Workspace surfaces inherit the same palette, including native form controls. */
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=system]{color-scheme:light dark}
-#sidebar{padding:0;display:grid;grid-template-columns:48px minmax(0,1fr);overflow:hidden}
-.app-rail,.project-sidebar,.rail-bottom{display:flex;flex-direction:column}
-.app-rail{align-items:center;gap:8px;padding:15px 5px 9px;border-inline-end:1px solid var(--line)}
-.rail-bottom{margin-top:auto;gap:6px}
-.app-rail .mark{width:30px;height:30px;margin-bottom:12px;border-radius:10px;background:var(--ink);color:var(--paper)}
-.app-rail .nav-btn{width:36px;height:36px;position:relative;display:grid;place-items:center;padding:0;color:var(--muted)}
-.app-rail .nav-btn:hover,.app-rail .nav-btn[aria-current=page]{background:var(--selected);color:var(--ink)}
-.app-rail .nav-btn span{display:none}
-#boardAlertCount:not([hidden]){position:absolute;right:4px;top:4px;border-radius:50%;height:6px;width:6px;overflow:hidden;background:var(--warn);font-size:0}
-.project-sidebar{min-width:0;min-height:0;padding:16px 9px}
-.project-sidebar .brand{font-size:17px;padding:0 9px}
-#newProject{margin-top:12px;font-weight:480}
-.history{margin-top:24px}
-.directory-row.is-current{background:var(--selected);color:var(--ink)}
 .top{min-height:46px;border-bottom:0;font-size:13px;color:var(--muted)}
-#areaTitle{color:var(--ink)}
+#areaTitle{color:var(--ink);white-space:nowrap}
+#backupScope .icon{display:none}
+#backupScope,#evidence{white-space:nowrap;flex:none}
+@media(max-width:600px), (min-width:761px) and (max-width:880px){
+ .top{gap:4px}
+ .top #backupScope .icon{display:block}
+ .top :is(#evidence,#backupScope){display:grid;place-items:center;width:32px;height:32px;padding:0;color:var(--muted)}
+ .top :is(#evidence,#backupScope) span{display:none}
+ .top .work-trigger{font-size:12px;padding-inline:5px}
+ .top #areaTitle{min-width:0;overflow:hidden;text-overflow:ellipsis}
+ body:not(.vault-mode,.experiment-mode,.home-mode) #conversationGroup:not([hidden])+#areaTitle{display:none}
+ #conversationGroup::after{content:none}
+}
 #chat{background:var(--raised);border-color:var(--line);box-shadow:none;padding:12px 10px 7px;border-radius:20px}
 #chat:focus-within{border-color:var(--muted)}
 #turns article.user{color:var(--user-ink);background:var(--user-bg);border-radius:19px}
@@ -432,8 +453,6 @@ dialog input,dialog select,dialog textarea{background:var(--surface);color:var(-
 #preferences #settingResults button{text-align:left;background:var(--surface);padding:12px}
 #preferences #settingResults[hidden]{display:none}
 @media(max-width:760px){
- #sidebar,.folded #sidebar{display:none}
- .drawer-open #sidebar{display:grid;padding:0}
  .settings-sidebar{padding:14px}
  #preferences[open]{display:flex;flex-direction:column}
  .settings-sidebar{display:grid;grid-template-columns:1fr auto;gap:8px}
@@ -446,7 +465,7 @@ dialog input,dialog select,dialog textarea{background:var(--surface);color:var(-
  .settings-scroll{flex:1;padding:20px 16px 40px;scrollbar-gutter:auto}
  #chat{padding:10px 6px 6px}
 }
-@media(min-width:761px){body.folded #sidebar{display:none}}
+
 
 .preferences-layout .profile-entry {padding:0 0 12px;border-bottom:1px solid var(--line)}
 .preferences-layout .profile-entry>.preference-row {border:0;padding-block:12px}
@@ -462,3 +481,43 @@ dialog input,dialog select,dialog textarea{background:var(--surface);color:var(-
 .file-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:2px 6px 2px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px}
 .file-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file-chip button{padding:0 5px;font-size:17px}
+#sessionPreview {width:min(780px,94vw);max-height:86dvh;padding:0 24px 20px;overflow:auto}
+#sessionPreview header {display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;background:var(--raised);border-bottom:1px solid var(--line);padding:18px 0}
+#sessionPreview header div {min-width:0}
+#sessionPreview header h2 {font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+#sessionPreview header button {flex-shrink:0}
+#previewBody section {scroll-margin-top:92px}
+#previewBody h3 {font-size:13px;margin:20px 0 6px;color:var(--muted)}
+#previewBody section>p {white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+#batchHint,#backupResult,#sessionPreview small {color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+#backupResult:not(:empty) {padding:10px 0}
+.file-chip button.file-reselect {font-size:13px;text-decoration:underline;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0}
+.continuation-details {margin:20px 0;font-size:14px;overflow-wrap:anywhere}
+.continuation-details>summary,.continuation-details small {color:var(--muted);font-size:13px}
+.continuation-details h3 {font-size:13px;margin:16px 0 4px}
+.continuation-details details {padding:12px 0;border-bottom:1px solid var(--line)}
+.continuation-details p {white-space:pre-wrap;margin:6px 0}
+.continuation-details small {display:block;margin-top:10px}
+
+/* Service actions stay visible without opening advanced connection management. */
+#modelPreferences .preference-row > :first-child {min-width:0;overflow-wrap:anywhere}
+#modelPreferences .preference-row button,.service-active {flex:none;white-space:nowrap}
+#modelPreferences .service-name span {display:block;color:var(--ink);margin-top:3px}
+#modelPreferences .service-name strong {font-size:14px;font-weight:590}
+#modelPreferences .service-active {color:var(--ok);font-size:13px;font-weight:550;padding-inline:5px}
+#modelPreferences .service-active::before {content:'✓';margin-right:5px}
+#modelPreferences .service-switch {font-weight:520;background:var(--raised)}
+#modelPreferences .service-switch:hover {background:var(--hover)}
+#modelPreferences .service-model,#modelPreferences .profile-actions,#modelForm .buttons {flex-wrap:wrap}
+#modelPreferences .profile-actions {margin-top:6px}
+#modelPreferences .profile-entry details {margin:0 0 5px}
+#modelPreferences .service-model .profile-actions {margin:0}
+#currentModel {font-size:13px}
+#modelForm .buttons {gap:6px}
+#modelForm .buttons button {font-size:13px;padding:7px 11px}
+#modelForm .buttons #applyModel {font-weight:550}
+@media(max-width:500px){
+ #modelForm .buttons {display:grid;grid-template-columns:1fr 1fr}
+ #modelForm .buttons button:only-child,#modelForm .buttons #saveConnectionOnly[hidden]+#applyModel {grid-column:1/-1}
+ #modelPreferences .preference-row {gap:8px}
+}

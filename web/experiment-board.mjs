@@ -1,6 +1,7 @@
 import {currentWorkAlerts} from './workflow/work-progress.mjs';
 import {experimentBoard,delegationStatusLabel,delegationContext} from './workflow/experiment-board.mjs';
 import {completedIndependentExperiments} from './workflow/discussion-facts.mjs';
+import {mandateJobs,boundAttempt} from './widgets/mandates.mjs';
 import {activeJob,jobCard} from './widgets/jobs.mjs';
 import {environmentCard} from './widgets/environment.mjs';
 import {hosted,request} from './host.mjs';
@@ -119,7 +120,7 @@ export function createExperimentBoard({context,act,onProgress,openEvidence,autho
   const environments=model.environmentOrders||[];
   const jobs=(model.hostJobs||[]).filter(job=>!environments.some(order=>order.hostJobId===job.id));
   const mandates=model.mandates||[], bound=(key,id)=>mandates.some(m=>m[key].includes(id));
-  const otherJobs=jobs.filter(j=>!bound('jobIds',j.id));
+  const otherJobs=jobs.filter(j=>!boundAttempt(mandates,j));
   const completed=completedIndependentExperiments(otherJobs);
   if(!ctx.project)header.append(node('p','在对话中提出研究问题，或打开已有会话查看实验。','experiment-empty'));
   else if(!plan&&!environments.length&&!jobs.length&&!model.lanes.some(lane=>lane.active||lane.reports?.length))header.append(node('p','负责人提出实验方案后，可以在这里查看分工、授权和回执。','experiment-empty'));
@@ -262,7 +263,7 @@ export function createExperimentBoard({context,act,onProgress,openEvidence,autho
     for(const el of item.querySelectorAll('[data-control]'))el.dataset.control=m.ref+'-'+el.dataset.control;
     steps.append(item);
    }
-   for(const job of jobs)if(m.jobIds.includes(job.id))steps.append(jobCard(job,openJob));
+   for(const job of mandateJobs(m,jobs))steps.append(jobCard(job,openJob));
    for(const id of m.archiveIds)steps.append(button('查看归档 · '+id,trigger=>openEvidence(id,trigger),'mandate-archive-'+id));
    if(steps.childElementCount>1)card.append(steps);
    (['accepted','delivered','history','stopped'].includes(m.state)?closed:mandateSection).append(card);

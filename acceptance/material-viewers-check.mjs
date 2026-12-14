@@ -1,5 +1,6 @@
 // Exercise the same compiled host used by both the work panel and the job inspector.
 import assert from 'node:assert/strict';
+import {receiptSlot,renderJobReplies} from '../dist/workbench/public/widgets/job-replies.js';
 import {agentWidgets} from '../dist/workbench/public/widgets/agent.js';
 import {createWorkflow} from '../app/workflow/engine.mjs';
 import {gridFormat,gridText} from './material-fixture.mjs';
@@ -8,7 +9,10 @@ import {createMaterialViewers} from '../dist/workbench/public/widgets/material-v
 import {createJobMaterials,createMaterialList} from '../dist/workbench/public/widgets/materials.js';
 
 class Element {
- constructor(tag,ownerDocument){this.tag=tag;this.nodeType=1;this.ownerDocument=ownerDocument;this.children=[];this.attributes={};this.clientWidth=376;}
+ constructor(tag,ownerDocument){this.tag=tag;this.nodeType=1;this.ownerDocument=ownerDocument;this.children=[];this.attributes={};this.dataset={};this.clientWidth=376;}
+ *descendants(){for(const node of this.children){yield node;yield* node.descendants();}}
+ querySelector(selector){return [...this.descendants()].find(el=>'.'+el.className===selector);}
+ get lastChild(){return this.children.at(-1);}
  append(...nodes){for(const node of nodes){node.parent=this;this.children.push(node);}}
  setAttribute(key,value){this.attributes[key]=value;}
  after(node){const list=this.parent.children;const previous=list.indexOf(node);if(previous>=0)list.splice(previous,1);node.parent=this.parent;list.splice(list.indexOf(this)+1,0,node);}
@@ -116,4 +120,21 @@ assert.equal(viewers.get('image',{mediaType:'text/html'}),undefined);
  assert.equal(remainder.tag,'details');assert(!remainder.open);
  assert.equal(remainder.children[0].textContent,'其余 3 项');
  assert.deepEqual(remainder.children[1].children.map(e=>e.textContent),fields.slice(8).flatMap(f=>[f.label,f.value]));
+}
+
+// Rendering the same finished attempt under two questions must yield stable, distinct disclosure and focus targets.
+{
+ const receipts=['first','second'].map(operation=>({projectId:'P',id:'shared',operation,attempt:1,owner:'experiment',
+  status:'succeeded',receiptRef:'X:host-job/P/shared/1',timing:{executionMs:12},title:'独立回执'}));
+ function controls(){
+  const slots=receipts.map(({operation},i)=>receiptSlot({operation,id:'Q'+(i+1)},i));
+  const other=receiptSlot();
+  renderJobReplies({querySelectorAll:selector=>selector==='.job-replies'?[...slots,other]:[]},'P',receipts,()=>{},()=>{});
+  return slots.map(slot=>[...slot.descendants()].filter(el=>['details','button'].includes(el.tag)).map(el=>el.dataset.receipt));
+ }
+ const first=controls(),all=first.flat();
+ assert.equal(first[0].length,4,'每份交付保留回执详情、尝试、计时和解读的界面身份');
+ assert(all.every(Boolean));assert.equal(new Set(all).size,8,'两条提问分别保留各自的展开和焦点目标');
+ assert.deepEqual(controls(),first,'后台进度导致重绘后仍能找到原控件');
+ console.log('通过 · 共享尝试在两条原问题下分别保留回执详情、执行用时和按钮的身份。');
 }

@@ -3,6 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {migrateSchema} from '../storage/schema.mjs';
+import {reviewableReceipt} from '../workflow/work-mandates.mjs';
 import {directionAllowsWork} from '../workflow/research-direction.mjs';
 import {activityExcerpt} from '../workflow/activity-excerpt.mjs';
 import {validId,WorkbenchError} from './workbench-errors.mjs';
@@ -68,6 +69,30 @@ const schema=[`
  `,`
  ALTER TABLE job_receipt_reviews ADD COLUMN scope TEXT NOT NULL DEFAULT 'receipt_fields';
  ALTER TABLE attempts ADD COLUMN result_overview TEXT;
+ `,`
+ ALTER TABLE scientific_draft_jobs ADD COLUMN approved_attempt INTEGER;
+ ALTER TABLE scientific_draft_jobs ADD COLUMN decision TEXT;
+ UPDATE scientific_draft_jobs AS s SET (approved_attempt,decision)=(
+   SELECT d.attempt,d.decision FROM job_decisions d WHERE d.job=s.job AND d.action='run'
+   AND json_extract(d.decision,'$.draftRef')=s.ref ORDER BY d.attempt LIMIT 1);
+ CREATE INDEX draft_delivery ON scientific_draft_jobs(job,approved_attempt);
+ ALTER TABLE job_receipt_reviews RENAME TO legacy_reviews;
+ CREATE TABLE job_receipt_reviews(job TEXT NOT NULL,attempt INTEGER NOT NULL,operation TEXT NOT NULL,
+   status TEXT NOT NULL,interpretation TEXT,scope TEXT NOT NULL DEFAULT 'receipt_fields',
+   PRIMARY KEY(job,attempt,operation),FOREIGN KEY(job,attempt) REFERENCES attempts(job,number));
+ INSERT INTO job_receipt_reviews SELECT job,attempt,coalesce((SELECT json_extract(d.decision,'$.operation')
+   FROM job_decisions d WHERE d.job=r.job AND d.attempt=r.attempt AND d.action IN ('run','retry','resume','verify','repair') ORDER BY d.rowid DESC LIMIT 1),''),
+   status,interpretation,scope FROM legacy_reviews r;
+ DROP TABLE legacy_reviews;
+ CREATE TABLE receipt_delivery_timing(job TEXT NOT NULL,attempt INTEGER NOT NULL,operation TEXT NOT NULL,
+   first_visible_at TEXT,review_started_at TEXT,review_finished_at TEXT,PRIMARY KEY(job,attempt,operation),
+   FOREIGN KEY(job,attempt) REFERENCES attempts(job,number));
+ INSERT INTO receipt_delivery_timing SELECT t.job,t.attempt,coalesce((SELECT json_extract(d.decision,'$.operation')
+   FROM job_decisions d WHERE d.job=t.job AND d.attempt=t.attempt AND d.action IN ('run','retry','resume','verify','repair') ORDER BY d.rowid DESC LIMIT 1),''),
+   t.first_visible_at,t.review_started_at,t.review_finished_at FROM job_attempt_timing t
+   WHERE t.first_visible_at IS NOT NULL OR t.review_started_at IS NOT NULL;
+ CREATE TABLE environment_operations(project TEXT NOT NULL,operation TEXT NOT NULL,job TEXT NOT NULL REFERENCES jobs(id),
+   attempt INTEGER NOT NULL,PRIMARY KEY(project,operation));
  `];
 const now=()=>new Date().toISOString();
 const retryable=new Set(['failed','stopped','interrupted']);
@@ -211,6 +236,7 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
  }
  function view(record,compact=false){
   const {id,project:projectId,attempt}=record;
+  const drafts=!compact&&record.capability==='python.experiment'&&db.prepare('SELECT ref FROM scientific_draft_jobs WHERE project=? AND job=? ORDER BY ref').all(projectId,id);
   const dependencies=dependencyStates(projectId,parse(record.dependencies));
   const decision=record.grant_source==='director'&&db.prepare("SELECT decision FROM job_decisions WHERE job=? AND action IN ('run','resume') ORDER BY attempt LIMIT 1").get(id);
   const decisions=compact?undefined:db.prepare('SELECT attempt,action,decision FROM job_decisions WHERE job=? ORDER BY rowid').all(id)
@@ -222,7 +248,7 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
    ...(record.manifest!==undefined?{manifest:JSON.parse(record.manifest)}:{}),
    ...(record.attempt_kind==='verify'?{repairOnFailure:Boolean(record.repair_requested)}:{}),
    authorization:record.authorized_at?{source:record.grant_source,at:record.authorized_at,fingerprint:record.fingerprint,...(decision?{decision:parse(decision.decision)}:{})}:null,
-   ...(decisions?.length?{decisions}:{}),
+   ...(decisions?.length?{decisions}:{}),...(drafts?.length?{draftRefs:drafts.map(d=>d.ref)}:{}),
    ...(record.readingCursor?{readingCursor:record.readingCursor}:{}),...(record.failureReason?{failureReason:publicText(record.failureReason)}:{}),progress:parse(record.progress),...(compact?{}:{receipt:latest?JSON.parse(latest.receipt):null}),
    receiptRef:attempt>0&&(retryable.has(record.status)||record.status==='succeeded')?receiptRef(projectId,id,attempt):null,
    createdAt:record.created_at,updatedAt:record.updated_at};
@@ -230,9 +256,35 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
  function get(projectId,id){return view(row(projectId,id));}
  function list(projectId){
   if(!validId(projectId))fail('invalid_request','项目标识无效。');
-  return db.prepare(`SELECT ${cols},(SELECT group_concat(attempt||':'||status,',' ORDER BY attempt) FROM job_receipt_reviews WHERE job=jobs.id) AS readingCursor,
+  const bindings=db.prepare(`SELECT s.job,s.ref,s.approved_attempt AS attempt,a.status FROM scientific_draft_jobs s
+    JOIN jobs j ON j.id=s.job AND j.project=s.project LEFT JOIN attempts a ON a.job=s.job AND a.number=s.approved_attempt
+    WHERE s.project=? ORDER BY s.job,s.ref`).all(projectId);
+  const byJob=new Map();
+  for(const row of bindings){
+   if(!byJob.has(row.job))byJob.set(row.job,[]);
+   byJob.get(row.job).push({draftRef:row.ref,attempt:row.attempt,status:row.status,receiptRef:row.status?receiptRef(projectId,row.job,row.attempt):null});
+  }
+  return db.prepare(`SELECT ${cols},coalesce((SELECT group_concat(attempt||':'||status,',' ORDER BY attempt,operation) FROM job_receipt_reviews WHERE job=jobs.id),'')||':'||(SELECT count(*) FROM scientific_draft_jobs WHERE job=jobs.id AND approved_attempt IS NOT NULL) AS readingCursor,
    CASE WHEN status IN ('failed','interrupted') THEN (SELECT substr(json_extract(a.receipt,'$.reason'),1,480) FROM attempts a WHERE a.job=jobs.id AND a.number=jobs.attempt) END AS failureReason
-   FROM jobs WHERE project=? ORDER BY rowid DESC`).all(projectId).map(record=>view(record,true));
+   FROM jobs WHERE project=? ORDER BY rowid DESC`).all(projectId).map(record=>{
+    const item=view(record,true);
+    if(byJob.has(item.id))item.draftAttempts=byJob.get(item.id);
+    return item;
+   });
+ }
+ // Index immutable measurements only. A shared execution can answer several
+ // commissioned questions. Unapproved drafts never inherit its result.
+ function *experimentAttempts(projectId,id){
+  const filter=projectId===undefined?'':id===undefined?'AND j.project=?':'AND j.project=? AND j.id=?';
+  const params=projectId===undefined?[]:id===undefined?[projectId]:[projectId,id];
+  // No receipt JSON or manifest is needed to page through the directory.
+  // Insertion order lets SQLite stop as soon as the requested page is full.
+  const rows=db.prepare(`SELECT j.project,j.id,j.title,a.number AS attempt,a.status,a.finished_at AS finishedAt,s.ref AS draftRef
+    FROM attempts a JOIN jobs j ON j.id=a.job
+    LEFT JOIN scientific_draft_jobs s ON s.project=j.project AND s.job=a.job AND s.approved_attempt=a.number
+    WHERE j.owner='experiment' ${filter} ORDER BY a.rowid DESC,s.ref`);
+  for(const row of rows.iterate(...params))
+   yield {...row,receiptRef:receiptRef(row.project,row.id,row.attempt)};
  }
  function readReceipt(projectId,id,attempt){
   const job=row(projectId,id,false);
@@ -248,7 +300,19 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
  // A terminal attempt is immutable. The chat can re-read these compact deliveries without starting a job.
  function conversationReceipts(projectId,id=null,attempt=null){
   if(!validId(projectId))fail('invalid_request','项目标识无效。');
-  return db.prepare(`SELECT j.id,j.title,j.owner,j.capability,j.grant_source,a.number,a.status,a.kind,a.started_at,a.finished_at,t.queued_at,t.dependency_ready_at,t.first_visible_at,t.review_started_at,t.review_finished_at,r.status AS reviewState,r.interpretation,r.scope AS reviewScope,${scientificFactColumns},
+  return db.prepare(`WITH original AS (
+    SELECT a.job,a.number,(SELECT d.decision FROM job_decisions d WHERE d.job=a.job AND d.attempt=a.number
+     AND d.action IN ('run','retry','resume','verify','repair') ORDER BY d.rowid DESC LIMIT 1) AS decision
+    FROM attempts a JOIN jobs j ON j.id=a.job WHERE j.project=? AND (? IS NULL OR a.job=?)
+   ), deliveries AS (
+    SELECT o.job,o.number,coalesce((SELECT s.decision FROM scientific_draft_jobs s WHERE
+      s.job=o.job AND s.approved_attempt=o.number AND json_extract(s.decision,'$.recovered')=1
+      AND json_extract(s.decision,'$.draftOperation') IS NOT NULL
+      AND json_extract(s.decision,'$.operation')=json_extract(o.decision,'$.operation')),o.decision) AS decision,0 AS reused FROM original o
+    UNION ALL SELECT s.job,s.approved_attempt,s.decision,1 FROM scientific_draft_jobs s JOIN original o
+    ON s.job=o.job AND s.approved_attempt=o.number WHERE json_extract(s.decision,'$.operation') IS NOT json_extract(o.decision,'$.operation')
+    GROUP BY s.job,s.approved_attempt,json_extract(s.decision,'$.operation')
+   ) SELECT j.id,j.title,j.owner,j.capability,j.grant_source,a.number,a.status,a.kind,a.started_at,a.finished_at,t.queued_at,t.dependency_ready_at,dt.first_visible_at,dt.review_started_at,dt.review_finished_at,r.status AS reviewState,r.interpretation,r.scope AS reviewScope,${scientificFactColumns},
    substr(json_extract(a.receipt,'$.reason'),1,480) AS reason,
    json_extract(a.receipt,'$.torch.smokeDevice') AS device,
    json_extract(a.receipt,'$.torch.smokeValue') AS probe,
@@ -256,11 +320,12 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
    json_array_length(a.receipt,'$.artifacts') AS fileCount,
    a.result_overview AS resultOverview, CASE WHEN a.result_overview IS NULL THEN a.receipt -> '$.result' END AS result,
    (SELECT json_group_array(name) FROM (SELECT json_extract(value,'$.name') AS name FROM json_each(a.receipt,'$.artifacts') WHERE type='object' LIMIT 16)) AS artifacts,
-   (SELECT d.decision FROM job_decisions d WHERE d.job=j.id AND d.attempt=a.number AND d.action IN ('run','retry','resume','verify','repair')
-    ORDER BY d.attempt DESC,d.rowid DESC LIMIT 1) AS decision
-   FROM jobs j JOIN attempts a ON a.job=j.id LEFT JOIN job_receipt_reviews r ON r.job=a.job AND r.attempt=a.number
+   delivery.decision
+   FROM jobs j JOIN attempts a ON a.job=j.id JOIN deliveries delivery ON delivery.job=a.job AND delivery.number=a.number
    LEFT JOIN job_attempt_timing t ON t.job=a.job AND t.attempt=a.number
-   WHERE j.project=? AND (? IS NULL OR j.id=?) AND (? IS NULL OR a.number=?) ORDER BY a.finished_at,j.id,a.number`).all(projectId,id,id,attempt,attempt).map(row=>{
+   LEFT JOIN receipt_delivery_timing dt ON dt.job=t.job AND dt.attempt=t.attempt AND dt.operation=coalesce(json_extract(delivery.decision,'$.operation'),'')
+   LEFT JOIN job_receipt_reviews r ON r.job=a.job AND r.attempt=a.number AND r.operation=coalesce(json_extract(delivery.decision,'$.operation'),'')
+   WHERE j.project=? AND (? IS NULL OR j.id=?) AND (? IS NULL OR a.number=?) ORDER BY a.finished_at,j.id,a.number,delivery.reused`).all(projectId,id,id,projectId,id,id,attempt,attempt).map(row=>{
     const decision=parse(row.decision),facts=scientificFacts(row),values=[];
     function collect(obj,prefix='',depth=0){
      if(Array.isArray(obj)||obj===null||obj===undefined||depth>3||values.length>=5)return;
@@ -293,35 +358,37 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
      if(typeof row.probe==='number')values.push({name:'张量自检结果',value:row.probe});
     }
     return {projectId,id:row.id,title:row.title,owner:row.owner,capability:row.capability,attempt:row.number,status:row.status,
+     canReview:reviewableReceipt({owner:row.owner,status:row.status,draftRef:decision?.draftRef}),
      finishedAt:row.finished_at,timing:attemptTiming(row),receiptRef:receiptRef(projectId,row.id,row.number),
      ...(artifactNames.length?{artifactNames}:{}),...(overview.issues.length||overview.series.length?{resultOverview:overview}:{}),
      fileCount:facts.delivery?(facts.delivery.publishedCount??0):(row.fileCount||0),values,...facts,
      source:decision?.actor||(row.kind==='verify'?'existing_grant':row.number===1?row.grant_source:'unrecorded'),...(row.reviewState?{reviewState:row.reviewState}:{}),...(row.interpretation?{interpretation:row.interpretation,interpretationScope:row.reviewScope}:{}),...(decision?.operation?{operation:decision.operation}:{}),
-     ...(decision?.sourceTurn?{sourceTurn:decision.sourceTurn}:{}),...(decision?.decidedInTurn?{decidedInTurn:decision.decidedInTurn}:{}),
+     ...(decision?.draftRef?{draftRef:decision.draftRef}:{}),...(decision?.sourceTurn?{sourceTurn:decision.sourceTurn}:{}),...(decision?.decidedInTurn?{decidedInTurn:decision.decidedInTurn}:{}),
      ...(row.reason?{reason:publicText(row.reason)}:{})};
    });
  }
  function confirmReceiptVisible({projectId,id,attempt,operation}){
   requireOpen();
   if(!validId(id)||!validId(operation)||!Number.isSafeInteger(attempt)||attempt<1)fail('invalid_request','需要原操作、作业和尝试编号。');
-  const receipt=conversationReceipts(projectId,id,attempt)[0];
+  const receipt=conversationReceipts(projectId,id,attempt).find(item=>item.operation===operation);
   if(!receipt||receipt.operation!==operation)fail('not_found','原委托没有此回执。');
   if(!receipt.timing.queuedAt)fail('invalid_request','此次办理早于展示计时，首次可见时间未知。');
-  db.prepare('UPDATE job_attempt_timing SET first_visible_at=? WHERE job=? AND attempt=? AND first_visible_at IS NULL').run(now(),id,attempt);
-  return {firstVisibleAt:db.prepare('SELECT first_visible_at FROM job_attempt_timing WHERE job=? AND attempt=?').get(id,attempt).first_visible_at};
+  db.prepare(`INSERT INTO receipt_delivery_timing(job,attempt,operation,first_visible_at) VALUES(?,?,?,?)
+    ON CONFLICT(job,attempt,operation) DO UPDATE SET first_visible_at=excluded.first_visible_at WHERE first_visible_at IS NULL`).run(id,attempt,operation,now());
+  return {firstVisibleAt:db.prepare('SELECT first_visible_at FROM receipt_delivery_timing WHERE job=? AND attempt=? AND operation=?').get(id,attempt,operation).first_visible_at};
  }
  // Claim before contacting the model. Reopening a browser or service never spends the same reading budget twice.
  async function reviewConversationReceipt({projectId,id,attempt,operation,retry=false},read,canPublish){
   requireOpen();
   if(!validId(id)||!Number.isSafeInteger(attempt)||attempt<1||!validId(operation))
    fail('invalid_request','需要作业编号、尝试号和原对话操作编号。');
-  const receipt=conversationReceipts(projectId,id,attempt)[0];
+  const receipt=conversationReceipts(projectId,id,attempt).find(item=>item.operation===operation);
   if(!receipt||receipt.operation!==operation)fail('not_found','本次回执与原对话不匹配。');
-  if(receipt.status!=='succeeded'||receipt.owner!=='experiment')fail('invalid_request','只对实验主管已完成的结果补充科研解读。');
+  if(!reviewableReceipt(receipt))fail('invalid_request','只可解读实验结果及科研委托中失败或中断的回执。');
   const claim=transaction(()=>{
-   const claimed=db.prepare("INSERT INTO job_receipt_reviews(job,attempt,status) VALUES(?,?,'reading') ON CONFLICT(job,attempt) DO UPDATE SET status='reading' WHERE ? AND status IN ('unavailable','interrupted')").run(id,attempt,retry===true?1:0);
-   if(claimed.changes)db.prepare(`INSERT INTO job_attempt_timing(job,attempt,review_started_at) VALUES(?,?,?)
-     ON CONFLICT(job,attempt) DO UPDATE SET review_started_at=excluded.review_started_at,review_finished_at=NULL`).run(id,attempt,now());
+   const claimed=db.prepare("INSERT INTO job_receipt_reviews(job,attempt,operation,status) VALUES(?,?,?,'reading') ON CONFLICT(job,attempt,operation) DO UPDATE SET status='reading' WHERE ? AND status IN ('unavailable','interrupted')").run(id,attempt,operation,retry===true?1:0);
+   if(claimed.changes)db.prepare(`INSERT INTO receipt_delivery_timing(job,attempt,operation,review_started_at) VALUES(?,?,?,?)
+     ON CONFLICT(job,attempt,operation) DO UPDATE SET review_started_at=excluded.review_started_at,review_finished_at=NULL`).run(id,attempt,operation,now());
    return claimed;
   });
   if(claim.changes){
@@ -331,13 +398,13 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
     if(interpretation&&canPublish&&!canPublish())interpretation=null;
     const ownerReport=['mandate_report','mandate_review'].includes(interpretation?.scope);
     const text=ownerReport?interpretation.text:interpretation;
-    db.prepare('UPDATE job_receipt_reviews SET status=?,interpretation=?,scope=? WHERE job=? AND attempt=?')
-     .run(text?'reviewed':'unavailable',text||null,ownerReport?interpretation.scope:'receipt_fields',id,attempt);
-    db.prepare('UPDATE job_attempt_timing SET review_finished_at=? WHERE job=? AND attempt=?').run(now(),id,attempt);
+    db.prepare('UPDATE job_receipt_reviews SET status=?,interpretation=?,scope=? WHERE job=? AND attempt=? AND operation=?')
+     .run(text?'reviewed':'unavailable',text||null,ownerReport?interpretation.scope:'receipt_fields',id,attempt,operation);
+    db.prepare('UPDATE receipt_delivery_timing SET review_finished_at=? WHERE job=? AND attempt=? AND operation=?').run(now(),id,attempt,operation);
    });
   }
   requireOpen();
-  return conversationReceipts(projectId,id,attempt)[0];
+  return conversationReceipts(projectId,id,attempt).find(item=>item.operation===operation);
  }
  function changed(projectId,id){
   const pending=waiting.get(id);
@@ -476,6 +543,68 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
   if(job.grant_source==='existing_grant'&&adapter.priorGrant?.({projectId:job.project,manifest:normalized})?.at!==job.authorized_at)
    fail('forbidden','原项目的环境授权已经失效。');
  }
+ // A former host could reuse a completed job while recording only its first
+ // decision. Require both independent records and exactly one possible attempt.
+ // Neither a bare request nor a later retry conveys authorization here.
+ function recoverDraftDelivery(projectId,{ref,origin,data}){
+  if(origin?.projectId!==projectId||origin.workType!=='scientific_draft'||!data.jobId)return;
+  const {operation,turn}=origin.task||{};
+  if(!validId(operation)||!/^Q[1-9]\d*$/.test(turn))return;
+  if(data.stage!=='approved'){
+   // Before foreground re-review recorded draftRef, a resumed goal could
+   // issue the first grant after the old review was invalidated. Require
+   // one exclusive request and the same goal and direction in a later grant.
+   const goal=origin.goalSource;
+   if(!goal?.id||!goal.directionOperation||!Number.isInteger(goal.generation)||!data.fingerprint||
+     !['blocked','reviewing'].includes(data.stage)||!['interrupted','failed','blocked'].includes(data.status))return;
+   const prior=db.prepare(`SELECT d.decision FROM scientific_draft_jobs s
+     JOIN jobs j ON j.id=s.job AND j.project=s.project JOIN job_requests r ON r.job=j.id
+     JOIN job_decisions d ON d.job=j.id AND d.action='run' AND d.attempt=1
+     WHERE s.project=? AND s.ref=? AND s.job=? AND s.exclusive=1 AND s.approved_attempt IS NULL AND s.decision IS NULL
+     AND j.fingerprint=? AND j.attempt=1 AND j.capability='python.experiment' AND j.owner='experiment'
+     AND r.operation=? AND r.turn=?`).get(projectId,ref,data.jobId,data.fingerprint,operation,turn);
+   if(!prior)return;
+   const decision=parse(prior.decision),next=decision.goalSource;
+   if(decision.actor!=='director'||decision.draftRef||!validId(decision.operation)||decision.operation===operation||
+     next?.id!==goal.id||next.directionOperation!==goal.directionOperation||!Number.isInteger(next.generation)||
+     next.generation<=goal.generation||!(Date.parse(decision.at)>=Date.parse(data.finishedAt)))return;
+   bindDraftAttempt({project:projectId,id:data.jobId},1,{...decision,draftRef:ref,draftOperation:operation,draftTurn:turn,recovered:true});
+   return;
+  }
+  const delivery={actor:'director',operation,sourceTurn:turn,decidedInTurn:turn,draftRef:ref,recovered:true};
+  if(data.reviewedAt)delivery.at=data.reviewedAt;
+  db.prepare(`UPDATE scientific_draft_jobs SET approved_attempt=1,decision=?
+   WHERE project=? AND ref=? AND job=? AND approved_attempt IS NULL AND decision IS NULL
+    AND EXISTS (SELECT 1 FROM jobs j JOIN job_requests r ON r.job=j.id
+     WHERE j.id=scientific_draft_jobs.job AND j.project=scientific_draft_jobs.project AND j.attempt=1
+      AND j.capability='python.experiment' AND j.owner='experiment' AND r.operation=? AND r.turn=?)`)
+   .run(snapshot(delivery),projectId,ref,data.jobId,operation,turn);
+ }
+ function draftApproval(projectId,ref){
+  const entry=db.prepare(`SELECT s.job,s.approved_attempt,s.decision,j.fingerprint FROM scientific_draft_jobs s
+   JOIN jobs j ON j.id=s.job AND j.project=s.project WHERE s.project=? AND s.ref=? AND s.decision IS NOT NULL`).get(projectId,ref);
+  if(entry)return {...parse(entry.decision),id:entry.job,attempt:entry.approved_attempt,fingerprint:entry.fingerprint};
+ }
+ // Run inside the same transaction as the grant. Existing deliveries are
+ // immutable, even if the identical program was retried on another order.
+ function bindDraftAttempt(job,attempt,decision){
+  if(!decision?.draftRef)return;
+  const bound=draftApproval(job.project,decision.draftRef);
+  if(bound?.id===job.id&&bound.attempt===attempt&&bound.operation===decision.operation)return;
+  const result=db.prepare(`UPDATE scientific_draft_jobs SET approved_attempt=?,decision=?
+   WHERE project=? AND ref=? AND job=? AND approved_attempt IS NULL AND decision IS NULL
+   AND (? IS NULL OR EXISTS (SELECT 1 FROM job_requests WHERE job=? AND operation=? AND turn=?))`)
+   .run(attempt,snapshot(decision),job.project,decision.draftRef,job.id,decision.draftOperation??null,job.id,decision.draftOperation??null,decision.draftTurn??null);
+  if(!result.changes)fail('stale_project','审阅记录与拟单作业绑定不符。');
+ }
+ // A shared manifest can have later attempts commissioned by other mandates.
+ function receiptForDraft(projectId,ref,legacyApprovedJobId=null){
+  const item=db.prepare(`SELECT a.job AS id,a.number AS attempt,a.status FROM scientific_draft_jobs s
+   JOIN jobs j ON j.id=s.job JOIN attempts a ON a.job=s.job
+   AND a.number=coalesce(s.approved_attempt,CASE WHEN j.id=? AND j.attempt=1 THEN 1 END)
+   WHERE s.project=? AND s.ref=?`).get(legacyApprovedJobId,projectId,ref);
+  return item?{...item,receiptRef:receiptRef(projectId,item.id,item.attempt)}:null;
+ }
  function jobForDraft(projectId,ref){
   const entry=db.prepare('SELECT job FROM scientific_draft_jobs WHERE project=? AND ref=?').get(projectId,ref);
   return entry?get(projectId,entry.job):null;
@@ -564,6 +693,29 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
   });
   changed(job.project,job.id);schedule();return get(job.project,job.id);
  }
+ function environmentOperation(project,operation){
+  return db.prepare('SELECT job,attempt FROM environment_operations WHERE project=? AND operation=?').get(project,operation);
+ }
+ function provisionEnvironment(ticket,operation){
+  const job=verifyTicket(ticket);
+  if(job.capability!=='python.environment'||!validId(operation))fail('invalid_request','环境操作身份无效。');
+  const started=transaction(()=>{
+   const old=environmentOperation(job.project,operation);
+   if(old){
+    if(old.job!==job.id)fail('stale_project','操作号已用于其他环境。');
+    return false;
+   }
+   const start=['awaiting_approval','failed','interrupted'].includes(job.status);
+   if(start){
+    enqueue(job.id,'execute',false);
+    recordDecision(job.id,job.attempt+1,job.attempt?'retry':'run',{actor:'researcher',at:now()});
+   }
+   db.prepare('INSERT INTO environment_operations VALUES(?,?,?,?)').run(job.project,operation,job.id,job.attempt+Number(start));
+   return start;
+  });
+  if(started){changed(job.project,job.id);schedule();}
+  return get(job.project,job.id);
+ }
  function approve(ticket){
   const job=verifyTicket(ticket);
   // A repeated approval, even after failure or success, does not authorize another attempt.
@@ -591,10 +743,18 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
    const current=view(row(projectId,id,false),true);
    const decisions=actions.filter(a=>a.id===id).map(a=>({action:a.action,attempt:a.attempt,operation:parse(a.decision).operation}));
    const authorized=new Set(decisions.filter(d=>['run','retry','resume'].includes(d.action)).map(d=>d.attempt));
+   for(const binding of db.prepare(`SELECT approved_attempt,ref FROM scientific_draft_jobs WHERE project=? AND job=?
+     AND (json_extract(decision,'$.operation')=? OR
+      (json_extract(decision,'$.draftOperation')=? AND json_extract(decision,'$.draftTurn')=?))`).all(projectId,id,operation,operation,turn)){
+    if(!authorized.has(binding.approved_attempt))decisions.push({action:'reuse',attempt:binding.approved_attempt,operation,draftRef:binding.ref});
+    authorized.add(binding.approved_attempt);
+   }
    const receipts=db.prepare('SELECT number,status FROM attempts WHERE job=? ORDER BY number').all(id)
     .filter(r=>authorized.has(r.number)).map(r=>({attempt:r.number,status:r.status,ref:receiptRef(projectId,id,r.number)}));
+   const last=receipts.at(-1);
+   const scoped=last&&!authorized.has(current.attempt)?{attempt:last.attempt,status:last.status}:{attempt:current.attempt,status:current.status};
    return {id,owner:current.owner,title:current.title,capability:current.capability,requestedHere:requested.has(id),
-    current:{attempt:current.attempt,status:current.status},dependencies:current.dependencies.map(d=>d.id),decisions,receipts};
+    current:scoped,dependencies:current.dependencies.map(d=>d.id),decisions,receipts};
   });
  }
  function approveWithDependencies(ticket,decision){
@@ -615,6 +775,9 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
     replayed=true;
    }
    checkAttempt(main,ticket.expectedAttempt);
+   if(decision?.draftRef&&(main.attempt!==ticket.expectedAttempt||decision.draftOperation&&main.status!=='awaiting_approval')&&
+      !draftApproval(main.project,decision.draftRef))
+    fail('stale_project','审阅时的尝试号已变化，请核对原单。');
    if(decision&&['stopped','stopping'].includes(main.status))fail('forbidden','这份作业已经被叫停，须按新的研究者决定恢复。');
    for(const choice of ticket.dependencies){
     const binding=bindings.get(choice?.id);
@@ -640,9 +803,13 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
     enqueue(id,'execute',false);
     if(decision){
      db.prepare("UPDATE jobs SET grant_source='director' WHERE id=?").run(id);
-     recordDecision(id,row(main.project,id,false).attempt,'run',decision);
+     // The dependency is authorized by this decision, but its own receipt
+     // cannot be used to deliver the scientific draft.
+     const {draftRef,draftOperation,draftTurn,...authority}=decision;
+     recordDecision(id,row(main.project,id,false).attempt,'run',id===main.id?decision:authority);
     }
    }
+   bindDraftAttempt(main,row(main.project,main.id,false).attempt,decision);
   });
   for(const id of changedIds)changed(ticket.projectId,id);
   if(changedIds.length)schedule();
@@ -684,6 +851,7 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
    enqueue(job.id,job.attempt_kind,false);
    if(!job.authorized_at)db.prepare("UPDATE jobs SET grant_source='director' WHERE id=?").run(job.id);
    recordDecision(job.id,previous+1,action,decision);
+   bindDraftAttempt(job,previous+1,decision);
   });
   changed(job.project,job.id);schedule();return get(job.project,job.id);
  }
@@ -799,5 +967,5 @@ export function openHostJobs({home,adapters,concurrency=2,onChange,readDirection
    applyDirection(project,directionFor(project));
  }catch(error){closing=true;db.close();lease.close();throw error;}
  schedule();
- return {onAttemptFinished(listener){attemptListeners.add(listener);return ()=>attemptListeners.delete(listener);},capabilities,applyDirection,decisionsForOperation,taskJobs,conversationReceipts,confirmReceiptVisible,reviewConversationReceipt,request,jobForDraft,withdrawScientificDraft,findRequest,findPreflights,approve,approveWithDependencies,retry,continueByDirector,queueRecheck,recheck,stop,get,list,readReceipt,readArtifact,close};
+ return {onAttemptFinished(listener){attemptListeners.add(listener);return ()=>attemptListeners.delete(listener);},capabilities,applyDirection,decisionsForOperation,taskJobs,experimentAttempts,conversationReceipts,confirmReceiptVisible,reviewConversationReceipt,request,draftApproval,recoverDraftDelivery,receiptForDraft,provisionEnvironment,environmentOperation,jobForDraft,withdrawScientificDraft,findRequest,findPreflights,approve,approveWithDependencies,retry,continueByDirector,queueRecheck,recheck,stop,get,list,readReceipt,readArtifact,close};
 }

@@ -3,7 +3,7 @@ import {paperQueueId} from './paper-queue.mjs';
 // A paper worker owns only its reading output. Foreground conversation, plans and
 // orders can advance while a slow download or model request is still running.
 const fields=[
- ['papers',p=>p.id],['paperCandidates',p=>p.id],['pendingReadings',d=>d.paper.id],
+ ['papers',p=>p.id],['paperCandidates',p=>p.id],['pendingReadings',d=>d.cp.runId||d.paper.id],
  ['readingRuns',cp=>cp.runId],['paperQueue',paperQueueId]
 ];
 export const candidateSourceKey = paper => JSON.stringify([paper.id, paper.title, paper.url, paper.pdf, paper.alternatePdfs || []]);
@@ -21,6 +21,8 @@ export function applyPaperChanges(target,before,after){
    if(prev===value)continue;
    // A concurrent upload or completion wins over an older worker snapshot.
    const live=merged.get(k);
+   // A foreground choice may have retired a title or replaced its draft.
+   if(key==='paperQueue'&&old.has(k)&&!live)continue;
    if(live&&JSON.stringify(live)!==prev&&key==='papers')continue;
    if(key==='paperCandidates'&&live&&JSON.stringify(live)!==prev){
     if(!live.openedPdf&&v.openedPdf&&candidateSourceKey(v)===candidateSourceKey(live)){
@@ -30,6 +32,7 @@ export function applyPaperChanges(target,before,after){
    }
    if(key==='paperQueue'&&live&&JSON.stringify(live)!==prev){
     if(live.key&&live.key!==v.key)continue;
+    if(live.draftRunId&&live.draftRunId!==v.draftRunId)continue;
     if(live.status==='full'&&v.status!=='full')continue;
    }
    merged.set(k,v);

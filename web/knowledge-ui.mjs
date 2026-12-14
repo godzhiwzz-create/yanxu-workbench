@@ -36,10 +36,60 @@ function actionRow(title,sub,open){
  const btn=button('',open,'vault-row');btn.append(el('strong',title));if(sub)btn.append(el('small',sub));return btn;
 }
 function scopeLabel(s){return s.heading||names[s.key]||s.key.replace(/^passage_0*/,'原文段落 ');}
+// The current session's queue can exist before the shared catalog has a single entry.
+function queueView(panel){
+ const summary=el('summary'),title=el('strong'),stage=el('span');
+ const body=el('div'),detail=el('p'),counts=el('small'),items=el('ol');
+ title.setAttribute('role','status');
+ summary.append(title,stage);body.append(detail,counts,items);panel.append(summary,body);
+ let previous;
+ return function setQueue(queue){
+  const next=JSON.stringify(queue);
+  if(next===previous)return;
+  previous=next;panel.hidden=!queue;
+  if(!queue){
+   panel.open=false;items.replaceChildren();
+   title.textContent=stage.textContent=detail.textContent=counts.textContent='';
+   return;
+  }
+  const scroll=body.scrollTop;
+  panel.dataset.state=queue.state;
+  title.textContent='本会话 · '+queue.title;
+  stage.textContent=detail.textContent=queue.detail||'';
+  counts.textContent='全文入库 '+queue.full+' 篇 · 仅摘要 '+queue.abstract+' 篇 · 未入库 '+queue.pending+' 篇';
+  items.replaceChildren(...queue.rows.map(row=>{
+   const item=el('li'),paper=el('div');
+   const active=queue.state==='running'&&row.active;
+   const status=row.status==='full'?'全文已入库':active?(row.status==='abstract'?'正在补全文':'处理中'):row.status==='abstract'?'仅摘要入库':
+    row.error?'未入库':queue.state==='running'&&row.queued?'排队中':'待入库';
+   if(active)item.setAttribute('aria-current','step');
+   paper.append(el('span',row.title),el('small',status));item.append(paper);
+   if(row.error&&!active)item.append(el('p',row.error,'vault-muted'));
+   return item;
+  }));
+  body.scrollTop=scroll;
+ };
+}
 export function mountKnowledgeUI(root,{source,onOpenProject,onSelect,hrefFor,storageKey}){
  const shadow=root.shadowRoot||root.attachShadow({mode:'open'});
- shadow.innerHTML=`<link rel="stylesheet" href=""><section class="library"><aside><header>目录 <span id="vaultCount"></span><button id="resume" type="button">返回阅读</button></header><input type="search" id="vaultSearch" aria-label="搜索标题或标签" placeholder="搜索标题或标签"><nav id="vaultList" aria-label="文献目录"></nav></aside><main id="vaultScroll"><button id="vaultBrowse" type="button">文献目录</button><article id="vaultPage" aria-live="polite"></article></main></section>`;
+ shadow.innerHTML=`<link rel="stylesheet" href=""><div class="vault-layout">
+ <details class="vault-queue" hidden></details>
+ <section class="library"><aside><header>目录 <span id="vaultCount"></span><button id="refreshVault" type="button" aria-label="刷新知识库目录">刷新</button><button id="resume" type="button">返回阅读</button></header><input type="search" id="vaultSearch" aria-label="搜索标题或标签" placeholder="搜索标题或标签"><nav id="vaultList" aria-label="文献目录"></nav></aside><main id="vaultScroll"><button id="vaultBrowse" type="button">文献目录</button><article id="vaultPage" aria-live="polite"></article></main></section></div>`;
  shadow.querySelector('link').href=new URL('./knowledge-ui.css',import.meta.url).href;
+ const queuePanel=shadow.querySelector('.vault-queue'),updateQueue=queueView(queuePanel);
+ let running=false;
+ function setQueue(queue){
+  updateQueue(queue);
+  const next=queue?.state==='running';
+  if(next===running)return;
+  running=next;
+  if(fuse&&!current&&!rows.length)list();
+ }
+ function revealQueue(){
+  if(queuePanel.hidden)return;
+  queuePanel.open=true;
+  queuePanel.querySelector('summary').focus({preventScroll:true});
+ }
  const $=id=>shadow.getElementById(id);
  const index=$('vaultList'),page=$('vaultPage'),search=$('vaultSearch'),pane=$('vaultScroll');
  let rows=[],fuse,current='',epoch=0,onlySaved=false;
@@ -69,29 +119,33 @@ export function mountKnowledgeUI(root,{source,onOpenProject,onSelect,hrefFor,sto
  function entryList(parent,entries){
   const ul=el('ul',null,'wiki-entries');for(const r of entries){const li=el('li');li.append(internal(r.title,r.ref));ul.append(li);}parent.append(ul);
  }
- function directory(topic){
+ function directory(topic,catalog){
   page.replaceChildren();
   if(topic)page.append(crumb('主题索引'));
   page.append(el('h1',topic||'知识库'));
-  const catalog=onlySaved?rows.filter(r=>saved.has(r.ref)):rows;
   const entries=topic?catalog.filter(r=>r.tags?.includes(topic)):catalog;
   if(!topic){
    const topics=[...new Set(catalog.flatMap(r=>r.tags||[]))].sort((a,b)=>a.localeCompare(b,'zh'));
    if(topics.length){const area=section(page,'主题索引'),nav=el('div',null,'wiki-topics');
     for(const t of topics)nav.append(internal(t,null,{topic:t}));area.append(nav);}
   }
-  const area=section(page,topic?'主题下的条目':onlySaved?'已收藏条目':'全部条目');
-  if(entries.length)entryList(area,entries);else area.append(el('p',onlySaved?'没有符合条件的收藏条目。':'暂无已登记条目。'));
+  const query=search.value.trim();
+  const area=section(page,query?'搜索结果 · '+entries.length:topic?'主题下的条目':onlySaved?'已收藏条目':'全部条目');
+  if(entries.length)entryList(area,entries);
+  else if(!query&&!onlySaved&&!topic&&running)area.append(el('p','论文正在后台处理，完成登记后会逐篇显示在这里。'),button('查看精读队列',revealQueue,'wiki-link'));
+  else area.append(el('p',query?'没有匹配的论文。':onlySaved?'没有符合条件的收藏条目。':'暂无已登记条目。'));
  }
  let currentTopic=null;
  let saved=new Set();
  try{if(savedKey)saved=new Set(JSON.parse(localStorage.getItem(savedKey)||'[]'));}catch{}
  const filters=el('div',null,'vault-filters');
  for(const [label,value] of [['全部论文',false],['已收藏',true]]){
-  const b=button(label,()=>{onlySaved=value;list();if(!current)directory(currentTopic);});
+  const b=button(label,()=>{onlySaved=value;list();});
   b.dataset.saved=String(value);filters.append(b);
  }
  search.after(filters);
+ const notice=el('small',null,'vault-muted');
+ notice.setAttribute('role','status');filters.after(notice);
  function showDirectory(show){
   shadow.querySelector('.library').classList.toggle('browse',show);
   if(show)search.focus({preventScroll:true});
@@ -99,7 +153,9 @@ export function mountKnowledgeUI(root,{source,onOpenProject,onSelect,hrefFor,sto
  function list(){
   const q=search.value.trim();
   const results=q&&fuse?fuse.search(q).map(r=>r.item):rows;
-  const visible=onlySaved?results.filter(r=>saved.has(r.ref)):results;
+  const visible=results.filter(r=>(!onlySaved||saved.has(r.ref))&&(!currentTopic||r.tags?.includes(currentTopic)));
+  $('vaultCount').textContent=q||onlySaved||currentTopic?visible.length+' / '+rows.length:String(rows.length);
+  if(!current)directory(currentTopic,visible);
   for(const b of filters.children)b.setAttribute('aria-pressed',String(b.dataset.saved===String(onlySaved)));
   index.replaceChildren();
   for(const r of visible){
@@ -109,7 +165,7 @@ export function mountKnowledgeUI(root,{source,onOpenProject,onSelect,hrefFor,sto
    if(current===r.ref)btn.setAttribute('aria-current','page');
    index.append(btn);
   }
-  if(!visible.length)index.append(el('p',q?'没有匹配的论文。':onlySaved?'还没有收藏论文。':'暂无已入库论文。','vault-muted'));
+  if(!visible.length)index.append(el('p',q?'没有匹配的论文。':onlySaved?'还没有收藏论文。':running&&!rows.length?'等待论文登记，目录会自动更新。':'暂无已入库论文。','vault-muted'));
  }
  function links(area,n){
   if(n.pdfUrl){
@@ -188,13 +244,22 @@ export function mountKnowledgeUI(root,{source,onOpenProject,onSelect,hrefFor,sto
   const root=el('div',null,'vault-root');root.append(el('strong',n.title));
   for(const exp of n.experiments.filter(e=>e.related?.length)){
    const branch=el('div',null,'vault-branch');
-   const label='实验 '+exp.experiment;
-   branch.append(onProject&&exp.projectId?button(label,()=>onProject(exp.projectId,{experiment:exp.experiment})):el('strong',label));
+   const label=experimentLabel(exp);
+   branch.append(onProject&&exp.projectId?button(label,()=>onProject(exp.projectId,experimentTarget(exp))):el('strong',label));
    const peers=el('div',null,'vault-branch');peers.append(el('small','同一实验引用的论文'));
    for(const other of exp.related)peers.append(button(other.title,()=>{choose(other.ref);}));
    branch.append(peers);root.append(branch);
   }
   tree.append(root);area.append(tree);
+ }
+ function experimentLabel(exp){
+  if(!exp.jobId)return '实验 '+exp.experiment;
+  const status={failed:'执行失败',interrupted:'执行中断',stopped:'已停止'}[exp.status]||
+   {accepted:'已验收',needs_work:'待补测',reported:'待验收',unreviewed:'未验收'}[exp.review]||'已结束';
+  return '本机实验 · 第 '+exp.attempt+' 次 · '+status;
+ }
+ function experimentTarget(exp){
+  return exp.jobId?{jobId:exp.jobId,attempt:exp.attempt}:{experiment:exp.experiment};
  }
  function references(parent,n){
   const s=section(parent,'反向链接');relationMap(s,n);
@@ -202,10 +267,10 @@ export function mountKnowledgeUI(root,{source,onOpenProject,onSelect,hrefFor,sto
   if(n.experiments.length){
    s.append(el('h4','关联实验'));
    for(const exp of n.experiments){
-    const d=el('details',null,'vault-backlink');d.append(el('summary','实验 '+exp.experiment+' · '+(exp.order||'归档记录')),el('p',exp.question||exp.project),el('p',exp.conclusion));
+    const d=el('details',null,'vault-backlink');d.append(el('summary',experimentLabel(exp)+(exp.jobId?'':' · '+(exp.order||'归档记录'))),el('p',exp.question||exp.project),el('p',exp.conclusion||exp.reason||''));
     if(exp.limit)d.append(el('small',exp.limit));
     if(exp.correction?.text)d.append(el('p',exp.observationRef+' 勘误 · '+exp.correction.text));
-    if(onProject&&exp.projectId)d.append(button('查看归档实验 →',()=>onProject(exp.projectId,{experiment:exp.experiment}),'vault-link'));
+    if(onProject&&exp.projectId)d.append(button('查看归档实验 →',()=>onProject(exp.projectId,experimentTarget(exp)),'vault-link'));
     s.append(d);
    }
   }
@@ -373,23 +438,45 @@ export function mountKnowledgeUI(root,{source,onOpenProject,onSelect,hrefFor,sto
 
   if(Object.hasOwn(chapters,anchor))chapters[anchor].scrollIntoView({block:'start'});
  }
+ function installCatalog(found){
+  const next=new Fuse(found,{keys:['title','tags','id'],threshold:.32,ignoreLocation:true});
+  rows=found;fuse=next;
+ }
+ // Refresh the index independently of the reader. Never close an expanded
+ // evidence section or reset the page when background registration finishes.
+ let refreshing=false;
+ async function refreshCatalog(manual=false){
+  if(refreshing||!fuse&&!manual)return;
+  const token=epoch;
+  refreshing=true;$('refreshVault').disabled=true;
+  if(manual)notice.textContent='正在刷新…';
+  try{
+   const found=await source.catalog();
+   if(token!==epoch)return;
+   if(!fuse||JSON.stringify(found)!==JSON.stringify(rows)){
+    installCatalog(found);list();
+   }
+   notice.textContent=manual?'目录已刷新。':'';
+  }catch(error){if(token===epoch)notice.textContent='目录刷新失败，请重试。';}
+  finally{refreshing=false;$('refreshVault').disabled=false;}
+ }
+ $('refreshVault').onclick=()=>refreshCatalog(true);
  async function show(ref,{refresh=false,onlySaved:initialFilter,topic,section:anchor}={}){
   const token=++epoch;
   try{
    if(typeof initialFilter==='boolean')onlySaved=initialFilter;
    if(!fuse||refresh){
     const found=await source.catalog();if(token!==epoch)return;
-    rows=found;fuse=new Fuse(rows,{keys:['title','tags','id'],threshold:.32,ignoreLocation:true});
-    $('vaultCount').textContent=String(rows.length);
+    installCatalog(found);
    }
-   current=ref;currentTopic=topic;list();showDirectory(false);pane.scrollTop=0;
-   if(!current){directory(topic);return;}
+   notice.textContent='';current=ref;currentTopic=topic;list();showDirectory(false);pane.scrollTop=0;
+   if(!current)return;
    page.textContent='正在读取…';
    const data=await source.note(current);if(token!==epoch)return;
    note({scopes:[],tags:[],uses:[],experiments:[],ref:current,...data},anchor);
   }catch(error){if(token===epoch)page.replaceChildren(el('p',error.message),button('重试',()=>show(ref,{refresh:true,topic,section:anchor})));}
  }
  $('resume').onclick=()=>showDirectory(false);
- $('vaultBrowse').onclick=()=>showDirectory(true);search.oninput=list;
- return {show,browse:()=>showDirectory(true),destroy(){++epoch;shadow.replaceChildren();}};
+ $('vaultBrowse').onclick=()=>showDirectory(true);search.oninput=()=>{list();if(!current)pane.scrollTop=0;};
+ return {show,setQueue,revealQueue,refreshCatalog,browse:()=>showDirectory(true),destroy(){++epoch;shadow.replaceChildren();}};
 }

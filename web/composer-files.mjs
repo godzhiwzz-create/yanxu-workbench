@@ -3,24 +3,33 @@ import {attachmentLimit,imageByteLimit} from './workflow/chat-attachments.mjs';
 const images={png:'image/png',jpeg:'image/jpeg',jpg:'image/jpeg',webp:'image/webp'};
 export function imageMime(file){return images[file.name.split('.').at(-1).toLowerCase()]||'';}
 
-export function createComposerFiles({owner,changed,notify,locked}){
- const drafts=new Map(),input=document.querySelector('#composerFiles'),tray=document.querySelector('#attachmentTray');
+export function createComposerFiles({owner,drafts,changed,notify,locked}){
+ const input=document.querySelector('#composerFiles'),tray=document.querySelector('#attachmentTray');
  const trigger=document.querySelector('#addMaterial'),menu=document.querySelector('#composerActions');
  const choose=document.querySelector('#pickFiles');
- const files=()=>drafts.get(owner())||[];
+ const files=()=>drafts.get(owner()).files;
+ const missing=()=>drafts.get(owner()).missing;
+ function update(fields){drafts.change(owner(),fields);refresh();changed();}
+ function chip(name,removeItem,action){
+  const item=document.createElement('span'),label=document.createElement(action?'button':'span'),remove=document.createElement('button');
+  item.className='file-chip';label.textContent=name;label.title=name;
+  if(action){label.type='button';label.onclick=action;label.disabled=locked();label.className='file-reselect';}
+  remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+name);remove.disabled=locked();
+  remove.onclick=removeItem;item.append(label,remove);tray.append(item);
+ }
  function refresh(){
-  tray.replaceChildren();tray.hidden=!files().length;
-  for(const file of files()){
-   const chip=document.createElement('span'),label=document.createElement('span'),remove=document.createElement('button');
-   chip.className='file-chip';label.textContent=file.name;label.title=file.name;
-   remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+file.name);remove.disabled=locked();
-   remove.onclick=()=>{drafts.set(owner(),files().filter(f=>f!==file));refresh();changed();};
-   chip.append(label,remove);tray.append(chip);
-  }
+  tray.replaceChildren();
+  const {retry}=drafts.get(owner());
+  if(retry)chip('切换到另一份草稿 · '+retry.text.slice(0,18),()=>update({retry:undefined}),()=>{
+   drafts.swap(owner());document.querySelector('#question').value=drafts.get(owner()).text;refresh();changed();
+  });
+  missing().forEach((name,i)=>chip('重新选择 · '+name,()=>update({missing:missing().filter((_,j)=>j!==i)}),()=>input.click()));
+  for(const file of files())chip(file.name,()=>update({files:files().filter(f=>f!==file)}));
+  tray.hidden=!tray.childElementCount;
  }
  function add(incoming){
   if(locked())return;
-  const list=files().slice(),errors=[];
+  const list=files().slice(),pending=missing().slice(),errors=[];
   for(const file of incoming){
    if(list.some(f=>f.name===file.name&&f.size===file.size&&f.lastModified===file.lastModified))continue;
    const image=imageMime(file),limit=image?imageByteLimit:24*1024*1024;
@@ -28,8 +37,9 @@ export function createComposerFiles({owner,changed,notify,locked}){
    if(!file.size||file.size>limit){errors.push(file.name+' 需要在 '+(limit/1024/1024)+' MiB 以内且非空');continue;}
    if(list.length>=attachmentLimit||list.reduce((n,f)=>n+f.size,0)+file.size>48*1024*1024){errors.push('每次最多 12 个附件、合计 48 MiB');break;}
    list.push(file);
+   const index=pending.indexOf(file.name);if(index>=0)pending.splice(index,1);
   }
-  drafts.set(owner(),list);refresh();changed();notify(errors.join('；'));
+  update({files:list,missing:pending});notify(errors.join('；'));
  }
  function close(focus=false){menu.hidden=true;trigger.setAttribute('aria-expanded','false');if(focus)trigger.focus();}
  const actions=()=>[...menu.querySelectorAll('button')].filter(b=>!b.hidden&&!b.disabled);
@@ -51,9 +61,7 @@ export function createComposerFiles({owner,changed,notify,locked}){
  chat.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault();});
  chat.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();add(e.dataTransfer.files);}});
  chat.addEventListener('paste',e=>{if(e.clipboardData?.files.length){e.preventDefault();add(e.clipboardData.files);}});
- return {files,refresh,close,clear(key){drafts.delete(key);refresh();},move(from,to){
-  if(from!==to&&drafts.has(from)){drafts.set(to,drafts.get(from));drafts.delete(from);}
- }};
+ return {files,refresh,close,missing};
 }
 export async function imagePacket(file){
  const preview=new Image(),url=URL.createObjectURL(file);

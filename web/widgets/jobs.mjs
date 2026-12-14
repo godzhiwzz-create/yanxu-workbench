@@ -1,3 +1,4 @@
+import {boundAttempt} from './mandates.mjs';
 import {request} from '../host.mjs';
 import {environmentSpecification} from './environment.mjs';
 import {createJobMaterials} from './materials.mjs';
@@ -20,9 +21,9 @@ function button(text,click){const b=element('button',text);b.type='button';b.onc
 const query=(id,job)=>new URLSearchParams({id,job});
 export function jobCard(job,open){
  const card=element('article');card.className='experiment-order';card.dataset.hostJob=job.id;
- card.append(element('h4',job.title||job.capability),element('p',[jobLabel(job),job.status==='running'&&job.progress?.message].filter(Boolean).join(' · ')));
+ card.append(element('h4',job.title||job.capability),element('p',[...(job.deliveryTurns||[]),job.attempt&&'第 '+job.attempt+' 次',jobLabel(job),job.status==='running'&&job.progress?.message].filter(Boolean).join(' · ')));
  const controls=element('div');controls.className='experiment-controls';
- controls.append(button('查看作业',()=>open(job)));card.append(controls);return card;
+ controls.append(button('查看作业',()=>open(job,job.historical?job.attempt:undefined)));card.append(controls);return card;
 }
 function panelJob(job,project,openJob){
  const done=!!job.receiptRef,attempt=job.attempt||1;
@@ -47,15 +48,15 @@ function panelJob(job,project,openJob){
 }
 export const jobWidgets={id:'host-job',select({project,hosted,openJob,panelReview,receipts=[],mandates=[]}){
  if(!hosted)return [];
- const bound=id=>mandates.some(m=>m.jobIds.includes(id));
- const jobs=(project.hostJobs||[]).filter(job=>job.capability!=='python.environment'&&!bound(job.id));
+ const bound=job=>boundAttempt(mandates,job);
+ const jobs=(project.hostJobs||[]).filter(job=>job.capability!=='python.environment'&&!bound(job));
  if(panelReview){
   const items=jobs.map(job=>panelJob(job,project,openJob));
   const seen=new Set(items.map(item=>item.id));
   for(const receipt of receipts){
-   if(receipt.capability==='python.environment'||receipt.projectId!==project.id||bound(receipt.id))continue;
+   if(receipt.capability==='python.environment'||receipt.projectId!==project.id||bound(receipt))continue;
    const item=panelJob(receipt,project,openJob);
-   if(!seen.has(item.id))items.push(item);
+   if(!seen.has(item.id)){items.push(item);seen.add(item.id);}
   }
   return items;
  }
@@ -81,10 +82,10 @@ export function createJobInspector({projectId,changed}){
   function folded(label){
    const details=element('details');details.append(element('summary',label));body.append(details);return details;
   }
-  if(job.authorization?.source==='director'){
-   const d=job.authorization.decision;
-   body.append(element('p',['科研负责人已安排',d?.sourceTurn,d?.reason].filter(Boolean).join(' · ')));
-  }
+  if(job.deliveryTurns?.length)body.append(element('p','交付给 '+job.deliveryTurns.join('、')));
+  const decision=job.decisions?.findLast(d=>(d.attempt??job.attempt)===job.attempt&&
+   ['run','retry','resume','verify','repair'].includes(d.action))??(job.attempt===1?job.authorization?.decision:null);
+  if(decision?.actor==='director')body.append(element('p',['科研负责人安排执行',decision.sourceTurn,decision.reason].filter(Boolean).join(' · ')));
   if(receipt){
    if(receipt.reason)body.append(element('p',receipt.reason));
    if(job.status==='succeeded'&&(job.materials?.length||receipt.artifacts?.length)){
@@ -142,11 +143,25 @@ export function createJobInspector({projectId,changed}){
   if(['awaiting_approval','waiting_dependency','queued','running'].includes(job.status))control('stop','停止这份作业');
   body.scrollTop=scroll;
  }
+ // An authorized attempt can stop being the current one while the user
+ // opens or refreshes the inspector. Keep its original question and receipt.
+ async function lookup(job,attempt){
+  const params=query(job.projectId,job.id);
+  if(attempt===undefined){
+   const current=await request('jobs/detail?'+params);
+   if(!job.deliveryTurns)return current;
+   if(!job.attempt||job.attempt===current.attempt)return {...current,deliveryTurns:job.deliveryTurns};
+   attempt=job.attempt;
+  }
+  params.set('attempt',attempt);
+  const receipt=await request('jobs/receipt?'+params);
+  return {...receipt,historical:true,deliveryTurns:job.deliveryTurns||(job.operation&&job.sourceTurn?[job.sourceTurn]:[])};
+ }
  async function refresh(ticket){
   clearTimeout(timer);const before=displayed;
   if(!before||projectId()!==before.projectId||!dialog.open)return;
   try{
-   const job=await request('jobs/detail?'+query(before.projectId,before.id));
+   const job=await lookup(before);
    if(version!==ticket||!dialog.open)return;
    if(JSON.stringify(job)!==JSON.stringify(displayed))show(job);
   }catch(e){if(version===ticket)error.textContent=e.message;}
@@ -156,12 +171,7 @@ export function createJobInspector({projectId,changed}){
   const ticket=++version,id=projectId();clearTimeout(timer);
   if(!id||id!==job.projectId)return;
   materials?.close();
-  let detail;
-  if(attempt!==undefined){
-   const params=query(id,job.id);params.set('attempt',attempt);
-   const receipt=await request('jobs/receipt?'+params);
-   detail={...receipt,historical:true};
-  }else detail=await request('jobs/detail?'+query(id,job.id));
+  const detail=await lookup(job,attempt);
   if(ticket!==version||projectId()!==id)return;
   show(detail);if(!dialog.open)dialog.showModal();
   if(activeJob(detail))timer=setTimeout(()=>refresh(ticket),1000);

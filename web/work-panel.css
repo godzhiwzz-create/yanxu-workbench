@@ -53,19 +53,14 @@ main:has(.work-trigger:not([hidden])) #evidence{margin-left:0}
 .work-body :is(video,img){max-width:100%;height:auto}
 .work-body pre{overflow:auto;white-space:pre;max-height:40dvh}
 .work-body .material-row{flex-wrap:wrap}
-.vault-mode :is(.work-panel,.work-trigger),.experiment-mode :is(.work-panel,.work-trigger){display:none}
-.vault-mode .work-open,.experiment-mode .work-open{display:flex}
+:is(.home-mode,.vault-mode,.experiment-mode) :is(.work-panel,.work-trigger){display:none}
+:is(.home-mode,.vault-mode,.experiment-mode) .work-open{display:flex}
 @media(max-width:900px){
  .work-open{display:flex}
  .work-open>#conversation{display:none}
  .work-panel{flex:1;border:0;padding:18px max(16px,calc((100% - 560px)/2)) 0}
  .work-grip{display:none}
  .work-dismiss,.work-tabs button,.work-actions button{min-height:40px}
-}
-@media(max-width:600px){
- .top:has(.work-trigger:not([hidden])){gap:2px}
- .top:has(.work-trigger:not([hidden])) #areaTitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- .top:has(.work-trigger:not([hidden])) :is(.work-trigger,#evidence,#backupScope){font-size:12px;padding-inline:5px}
 }
 .material-table{max-width:100%;overflow:auto;max-height:36dvh;overscroll-behavior:contain}
 .material-table table{width:100%;border-collapse:collapse;background:var(--raised);font:12px/1.55 ui-monospace,monospace;text-align:left}

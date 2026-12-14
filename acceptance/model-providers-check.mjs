@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {callRole} from '../app/workflow/model.mjs';
 import {connectModel,configuredModel,modelConfigPath,resolveModelConfig} from '../bin/model-config.mjs';
+import {admitWithReview,createModelConnections,serviceTitle} from '../web/model-connections.mjs';
 import {createModelProfiles} from '../web/model-profiles.mjs';
 import {modelGroups,serviceKey} from '../web/model-picker.mjs';
 import {chooseModel} from '../bin/provider-setup.mjs';
@@ -60,6 +61,93 @@ try{
   await profiles.removeService(row=>serviceKey(row)===serviceKey(old));
   assert(!modelGroups(profiles,presets,'highspeed').size);
   assert.equal(profiles.defaultProfile().id,otherId);assert.deepEqual(profiles.favorites(),[]);
+  // Switch all the way through HTTP, including two credentials on one endpoint and model.
+  {
+    const storage={getItem:k=>state.get(k),setItem:(k,v)=>state.set(k,v)};
+    const registry=createModelProfiles(storage,presets,'multi');
+    let selected;
+    const connections=createModelConnections(registry,config=>{selected=config;});
+    const add=(suffix,token,use=true)=>connections.save({provider:'custom',protocol:'chat-completions',
+      base:base+suffix,model:'same-id',connectionId:crypto.randomUUID(),token},{use});
+    const a=await add('/a','first-local-secret');
+    const b=await add('/b','second-local-secret');
+    const c=await add('/b','third-local-secret',false);
+    assert.notEqual(serviceKey(b),serviceKey(c));
+    assert.notEqual(serviceTitle(b,presets,registry.list()),serviceTitle(c,presets,registry.list()));
+    assert.equal(registry.defaultProfile().id,a.id);
+    assert.equal(registry.recent()[0],b.id);
+    assert.equal(connections.isActive(b),true);
+    await registry.setDefault(c.id);
+    assert.equal(connections.isActive(b),true);
+    const receipt={projectId:'project',operation:'talk-id'};
+    connections.bindTurn(receipt.projectId,receipt.operation);
+    assert.equal(connections.automaticReview({...receipt,projectId:'elsewhere'}),null);
+    assert.equal(connections.automaticReview({...receipt,operation:'unknown'}),null);
+    const choices=modelGroups(registry,presets,'same-id');
+    assert.equal([...choices.values()].flat().length,3);
+    for(const [target,path,name] of [[null,'b','second'],[a,'a','first'],[c,'b','third'],[b,'b','second']]){
+      if(target)assert.equal(await connections.select(target),true);
+      assert(!Object.hasOwn(selected,'connectionId'));
+      assert.equal(connections.automaticReview(receipt).token,'second-local-secret');
+      await callRole(request,selected);
+      const last=requests.at(-1);
+      assert.equal(last.url,'/v1/'+path+'/chat/completions');
+      assert.equal(last.headers.authorization,'Bearer '+name+'-local-secret');
+    }
+    assert(connections.containsSecret('pasted first-local-secret in this message'));
+    assert(!state.get('multi').includes('local-secret'));
+    await assert.rejects(connections.save({...c,model:'first-local-secret',token:'alternate'}),/密钥/);
+    for(const change of [{provider:'anthropic'},{base:base+'/different'},{protocol:'anthropic-messages'},{connectionId:crypto.randomUUID()}]){
+      assert.equal(await connections.select({...b,...change}),false);
+      assert(connections.isActive(b));
+    }
+    const restored=createModelProfiles(storage,presets,'multi');
+    assert.equal(restored.defaultProfile().id,c.id);
+    const fresh=createModelConnections(restored,()=>assert.fail('no credentials after reload'));
+    assert.equal(await fresh.select(b),false);
+    assert.equal(fresh.current(),null);assert.equal(fresh.automaticReview(receipt),null);
+    const swapped={projectId:'project',operation:'another-talk'};
+    await connections.select(c);connections.bindTurn(swapped.projectId,swapped.operation);
+    await connections.save({...c,token:'replacement-local-secret'});
+    assert.equal(connections.automaticReview(swapped),null);
+    await connections.select(b);
+    const title=serviceTitle(c,presets,registry.list());
+    await restored.removeService(row=>serviceKey(row)===serviceKey(a));
+    registry.reload();connections.prune();
+    assert(connections.isActive(b));
+    assert.equal(serviceTitle(registry.list().find(r=>r.id===c.id),presets,registry.list()),title);
+    await restored.removeService(row=>serviceKey(row)===serviceKey(b));
+    registry.reload();connections.prune();
+    assert.equal(selected,null);assert.equal(connections.tokenFor(b),undefined);
+    assert.equal(connections.automaticReview(receipt),null);
+    assert(await connections.select(c));
+    assert.equal(serviceTitle(connections.current(),presets,registry.list()),title);
+    const preset=await connections.save({...old,connectionId:crypto.randomUUID(),token:'official-credential'});
+    const sibling=[...modelGroups(registry,presets,'highspeed').values()].flat()[0];
+    assert.equal(sibling.connectionId,preset.connectionId);
+    assert(await connections.select(sibling));
+    assert.equal(selected.token,'official-credential');
+    const refused=createModelProfiles({getItem:()=>null,setItem:()=>{throw Error('storage full');}},presets);
+    const pageOnly=createModelConnections(refused,()=>{});
+    await pageOnly.save({...old,token:'page-local-secret'});
+    assert(refused.temporary());refused.reload();
+    assert(pageOnly.isActive(refused.list()[0]));
+  }
+  {
+    const model={},permissions=new Map([['p',model]]),talk={id:'p',action:'talk'};
+    const submit=(send,body=talk,config=model)=>admitWithReview(send,body,permissions,config);
+    for(const code of ['project_busy','stale_project']){
+      await assert.rejects(submit(()=>{throw Object.assign(Error('rejected'),{code});}),/rejected/);
+      assert.equal(permissions.get('p'),model);
+    }
+    const read=payload=>payload.reviewAfterClose;
+    assert.equal(await submit(read,{...talk,action:'advance'}),undefined);
+    assert.equal(await submit(read,talk,{}),undefined);
+    assert.equal(await submit(read),true);assert.equal(await submit(read),undefined);
+    permissions.set('p',model);
+    await assert.rejects(submit(()=>{throw Error('missing acknowledgement');}),/missing acknowledgement/);
+    assert.equal(await submit(read),undefined);
+  }
   assert.equal(await configuredModel(env),null);
   const official=resolveModelConfig({RESEARCH_PROVIDER:'anthropic',RESEARCH_MODEL:'my-claude'});
   await connectModel(official,{ANTHROPIC_API_KEY:'official-private'});

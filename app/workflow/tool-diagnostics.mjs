@@ -7,6 +7,8 @@ const definitions = {
  read_receipt_saved:['阅读已完成 · 原回执未送达','阅读结束后已保存可回查的范围','科研负责人可用原 key 和 view=receipt 查看断线阅读记录，按所列引用回读。'],
  read_receipt_not_indexed:['阅读已完成 · 恢复目录未写入','断线后未能保存本次阅读的恢复目录','用 list_saved_evidence 查已有原段，按原 key 和 view=receipt 查看原件和精读草稿。'],
  read_incomplete:['阅读未完成 · 原回执未送达','调用方断开后阅读也未完成','用原 key 和 view=receipt 核对已保存的原件和草稿，按缺口接续。'],
+ paper_version_required:['题录定位','存在多个版本或已有指定版本的材料','核对来源，用完整论文编号或共享库固定版号重新读取。'],
+ paper_key_not_found:['题录定位','未找到与该编号匹配的论文记录','用 search_papers 重新检索并保留完整版本号，或用 lookup 查共享库固定版号。'],
  receipt_disconnected:['执行中 · 送达未确认','调用方在工具开始后断开','先查本项目的工单、作业或阅读记录，再决定是否接续。'],
  transport_timeout:['上游通信 · 回执未确认','等待上游返回时超时','核对已保存的进度，从缺口接续。'],
  transport_disconnected:['上游通信 · 回执未确认','上游连接在返回结果前断开','先查工单或已保存的证据，复用已有回执。'],
@@ -35,6 +37,7 @@ const validTool=name=>typeof name==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(name
 const validField=path=>typeof path==='string'&&path.length<=120&&/^(?:\$|[A-Za-z][A-Za-z0-9_]*(?:\.(?:[A-Za-z][A-Za-z0-9_]*|\d+|\*))*)$/.test(path);
 
 export const isReviewDiagnostic=code=>typeof code==='string'&&code.startsWith('review_')&&Object.hasOwn(definitions,code);
+export const isPaperDiagnostic=code=>typeof code==='string'&&code.startsWith('paper_')&&Object.hasOwn(definitions,code);
 const count=n=>Number.isSafeInteger(n)&&n>=0;
 // Only contract limits and collection lengths may enter the public diagnostic record.
 function fieldSize(item){

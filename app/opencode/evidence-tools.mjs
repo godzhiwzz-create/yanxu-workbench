@@ -1,10 +1,11 @@
 import {modelReceipt} from './scientific-receipt.mjs';
 import {hostJobEvidence,decorateProjectJobs} from './workbench-jobs.mjs';
-import { keepEvidence } from './evidence-cache.mjs';
+import { keepEvidence, matchesIndexAbstract } from './evidence-cache.mjs';
 export { keepEvidence };
 import { z } from 'zod';
 import { shortText } from './tool-server.mjs';
 import { readResearchDetail } from '../workflow/discuss.mjs';
+import {searchDiscussion} from '../workflow/research-memory.mjs';
 import { readBoardDetail } from '../workflow/board.mjs';
 import { readEdition } from '../storage/shared-knowledge.mjs';
 
@@ -20,7 +21,7 @@ export function editionEvidence(edition, scope) {
 
 export function registerEvidenceTools(
   { directorTool, sharedTool, researchTool },
-  { project, save, hostJobs, reportOnly, findArchive, searchPendingAttempts, getAttemptProject, refreshBackground, pinProjectEvidence },
+  { project, save, hostJobs, reportOnly, findArchive, experimentCatalog, searchPendingAttempts, getAttemptProject, refreshBackground, pinProjectEvidence },
   supplied
 ) {
   researchTool(
@@ -47,19 +48,9 @@ export function registerEvidenceTools(
   );
   directorTool(
     'search_discussion',
-    '按关键词或 Q 编号查本项目的历史讨论，空查询从最近一轮浏览。用 read_evidence 回读返回的 ref；讨论能解释当时的决定，科研数值应再核其原始证据。',
-    {query:z.string().max(200).optional(), offset:z.number().int().nonnegative().optional()},
-    async ({query='', offset=0}) => {
-      const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean);
-      const matches = (project.cp.discussionLog || []).flatMap((turn,index) => {
-        const id = turn.id || 'Q' + (index+1);
-        const question = turn.question || '', answer = turn.answer || '';
-        const body = [id,question,answer].join(' ').toLowerCase();
-        if (!terms.every(term => /^q\d+$/.test(term) ? term===id.toLowerCase() : body.includes(term))) return [];
-        return [{ref:'X:discussion/'+id, actor:turn.actor||'researcher', question:question.slice(0,160), preview:answer.slice(0,160)}];
-      }).reverse();
-      return {items:matches.slice(offset,offset+8),nextOffset:offset+8<matches.length?offset+8:null};
-    }
+    '按关键词或 Q 编号查讨论、阶段判断 notes 或接续摘录 prior。空查询从最近一轮浏览。用 read_evidence 回读。科研数值应核对原始证据。',
+    {query:z.string().max(200).optional(), offset:z.number().int().nonnegative().optional(),scope:z.enum(['all','current','notes','prior']).optional()},
+    input=>searchDiscussion(project.cp,input)
   );
   sharedTool(
     'read_evidence',
@@ -97,6 +88,8 @@ export function registerEvidenceTools(
           values.push(record);additions[record.ref]=record;
         }else{
           const detail=readResearchDetail(project.cp,requested);
+          if(requested.startsWith('X:read/index-')&&!matchesIndexAbstract(requested,detail))
+            throw Error('这份索引摘要与保存的引用不一致，请重新核对论文来源。');
           const pinned=pinProjectEvidence?.(detail);
           if(pinned)additions[pinned.ref]=pinned;
           values.push(pinned||detail);
@@ -150,9 +143,17 @@ export function registerEvidenceTools(
   );
   researchTool(
     'read_archived_experiment',
-    '写作或设计新实验时，从 lookup 返回的 run 与 experiment 取已归档结论、冻结协议、资源回执或指定原始行。ref 留空读取结论、当前观测版次及原行目录。观测勘误沿 observationRef 回查。可用回单的原始指标引用；整表每次取 40 行，沿 nextOffset 继续。',
-    { run: shortText, experiment: shortText, ref: shortText.optional(), offset:z.number().int().nonnegative().optional() },
-    async ({ run, experiment, ref, offset=0 }) => {
+    '写作或设计新实验时，从 lookup 返回的 run 与 experiment 取已归档结论、冻结协议、资源回执或指定原始行。ref 留空读取结论、当前观测版次及原行目录。观测勘误沿 observationRef 回查。可用回单的原始指标引用；整表每次取 40 行，沿 nextOffset 继续。开放实验先取尝试状态、验收状态和回执，可用 ref=产物名及 startLine、offset、limit 回查文本原行，按 next 续读。完整结果用 read_evidence 的 fullResult。',
+    { run: shortText, experiment: shortText, ref: shortText.optional(), offset:z.number().int().nonnegative().optional(),
+      startLine:z.number().int().positive().optional(),limit:z.number().int().min(1).max(50).optional() },
+    async ({ run, experiment, ref, offset=0, startLine, limit }, {afterReply}) => {
+      const open=await experimentCatalog?.read({run,experiment,ref,offset,startLine,limit});
+      if(open){
+        const {summary,evidence,...record}=open;
+        keepEvidence(project,save,{[evidence.ref]:evidence});
+        afterReply(sent=>{if(sent)supplied.add(evidence.ref);});
+        return {...record,evidence:summary||evidence};
+      }
       const source = findArchive(run, experiment),
         record = source?.database.experiments.find((e) => e.id === experiment);
       if (!record) throw Error('找不到已归档的实验。');
@@ -185,7 +186,7 @@ export function registerEvidenceTools(
         data: rowPage ? detail.data.slice(offset, offset + 40) : detail.data
       };
       keepEvidence(project, save, { [key]: evidence });
-      supplied.add(key);
+      afterReply(sent=>{if(sent)supplied.add(key);});
       return {
         evidence,
         available,
@@ -196,6 +197,8 @@ export function registerEvidenceTools(
         nextOffset:offset+40<rows.length?offset+40:null,
         rowCount: rows.length
       };
-    }
+    },
+    undefined,
+    {observeDelivery:true}
   );
 }

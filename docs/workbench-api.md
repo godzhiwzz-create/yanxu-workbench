@@ -39,6 +39,10 @@
 
 作业详情与指定尝试的回执通过 `materials` 返回文件目录。每项包含项目、来源回执、稳定文件身份、名称、大小、SHA-256、按文件名判断的格式以及本机下载地址。新回执包含格式目录中的 `formatId`，未识别的文件使用 `file`。旧回执允许省略该字段。安装或移除格式只影响呈现提示，原件身份、归属和下载路径沿用同一回执。列表省略文件正文。文本的引用可以在材料身份后追加具体行段。浏览器或插件取文件时复用原下载接口的项目、尝试及指纹校验。格式提示本身无法证明模型读过图片、文档或视频。 作业 PDF 在打开预览时获取经校验的原件字节，由浏览器按选择的页绘制。显示的总页数来自 PDF。关闭预览或切换项目会释放文档。遇到损坏、密码保护或渲染失败时，用户可以下载原件。
 
+首次向 `POST /api/save` 保存新会话可传 `continueFrom`，值为来源会话 id，`papers` 传空数组。服务端按当时保存的版本创建独立空白检查点，`cp.continuation` 记录来源、版号、研究方向、判断和摘录引用。摘录最多八轮，回答超过 2400 字时以 `truncated` 标记。摘录可独立导出和回读。原会话发生新进展不会改写已有摘录。已有会话不能再次传入该字段。
+
+项目保存保留服务端的阶段判断、接续引用和已取证的输入快照。冻结后替换原配对输入返回 `invalid_request`。新批次和观测勘误沿原执行协议办理。未提交的草稿按会话留在标签页，刷新后需重选实际文件。
+
 ## 对话、派单与停止
 
 按原发言查执行可取 `GET /api/execution-task?id=项目&turn=Q1`。返回岗位交接、环境单、作业尝试和答复状态。当前正在办理的对话也可传 `turn=current`。详见[执行系统](execution-system.md)。
@@ -49,13 +53,13 @@
 
 回答编号沿用 `cp.discussionLog[].id`。缺少编号的历史记录从第一条起依次使用 Q1、Q2。评价独立存放在本机项目库，可以在下一轮回答期间提交。它不会改变项目版本，也不进入模型上下文或研究备份。
 
-POST /api/run 接收 JSON 对象。id 是项目身份，serial 取最近读到的项目版本，op 是客户端为本次操作生成的唯一编号，action 选择下表动作。项目 id 和 op 各为 1–80 个字母、数字、下划线或连字符。model 提供本次连接的 base、model、token、protocol。App 从模型设置取得这些值。
+POST /api/run 接收 JSON 对象。id 是项目身份，serial 取最近读到的项目版本，op 是客户端为本次操作生成的唯一编号，action 选择下表动作。项目 id 和 op 各为 1–80 个字母、数字、下划线或连字符。model 提供本次连接的 base、model、token、protocol。App 从当前连接取得这些值。页面内的连接编号不进入模型请求。显式调用 POST /api/goal 的 resume 时，目标在方向与权限一致的前提下采用这次提交的连接。执行中的回合沿用原模型，等待中的目标仍按原唤醒条件继续。
 
 | action | 主要输入与作用 |
 | --- | --- |
-| talk | question 为本轮研究问题，可直接开一个空项目，也可接续已有项目 |
+| talk | question 为本轮研究问题，可直接开一个空项目，也可接续已有项目。新文档用 documents 随同 attachments 一起提交 |
 | confirm_plan | `first.planRef` 绑定方案，如 `P1@1`。指定 `first.scope` 为 `prepare` 时只安排实验、资源两岗准备，为 `execute` 时复用或完成准备，再按本版冻结协议运行 |
-| provision_environment | 资源主管配置本机项目环境。传入当前环境工单的 `first.ref` 与界面展示的 `first.fingerprint`，例如 ENV1 与其 SHA-256 规格指纹 |
+| provision_environment | 资源主管配置本机项目环境。传入当前环境工单的 `first.ref` 与界面展示的 `first.fingerprint`，例如 ENV1 与其 SHA-256 规格指纹。同一安装动作重送须复用 `op`。首次请求与安装尝试一起落盘，失败后再次决定重试才使用新的 `op` |
 | advance | `first` 传阶段操作。授权执行用 `{"approve":true,"expectedRevision":1}`，版本须与当前待执行方案一致。修订方案单独传 `amendment` |
 | resume_papers | 接续现有论文清单 |
 | maintenance | 将文件与归档检查委托给项目维护岗 |
@@ -65,6 +69,22 @@ POST /api/run 接收 JSON 对象。id 是项目身份，serial 取最近读到�
 产品内负责人根据对话决定何时调用 `dispatch_plan`。它提交当前 `planRef`，选择 `prepare` 或 `execute`，可附决定理由。省略范围时只安排准备。`approvalTurn` 可引用同一方案的历史发言，当轮决定仍绑定当前研究者发言和方案版本。执行条件齐备时，负责人可以在对话中安排整轮运行与归档；研究者也可在看板手动接管。
 
 同步调用在处理结束后返回项目。交互客户端使用 `POST /api/run?background=1`，收到 HTTP 202 与 `{"op":"…"}` 表示已登记。轮询 `GET /api/status?id=…` 取得 serial、op、stage 和 dispatch。空闲时后三项为 null。收到空闲状态后读取完整项目，按 lastRun.op 和 lastRun.state 判断本次操作的结果。操作失败的原因在 lastRun.message。
+
+### 后台精读
+
+工作台在 `queue_papers` 保存清单后立即交给后台，负责人可同时撰写答复。`GET /api/status?id=…` 的顶层 `stage` 表示前台进展，独立的 `paperBatch` 可在首答前出现，也可在前台空闲后继续运行。客户端分别跟踪两者。
+
+- `paperBatch.operation` 对应发起轮次的 `op`。`requestIds` 标识本批条目，`activeId` 标识当前处理项。条目标识优先取 `requestId`，缺省取 `title:` 后接原始题名。后续批次在 `waiting` 中只列操作和条目标识，不传模型配置。
+- `step` 是阶段名，`stage` 是可显示的说明。首答前尚无本批持久化进度时，确认项目和操作匹配且 `state` 为 `running` 后，可按 `requestIds.length` 展示提交数。此时入库数未知。已有进度时按项目、操作和版本匹配临时阶段，不将其写回项目。
+- 后台开工时重新核对提交的条目。候选来源、材料编号或精读稿已变化的条目会被跳过，`skippedCount` 记录跳过数。其余条目继续办理。全部跳过时批次返回 `failed`，需核对材料再接续。
+
+前台答复保存后，`cp.discussionLog[].paperRequest` 记录该轮提交的条目标识。项目版本前进后重读项目，按 `cp.paperQueue[].status` 区分全文入库（`full`）、仅摘要入库（`abstract`）和未入库（`pending`）。保存的 `paperBatch.state` 为 `finished` 表示本批已结束，仍需逐项核对入库情况。`failed` 表示受阻，`interrupted` 表示中断，另有 `stopRequested: true` 时为主动停止。实时字段消失或对话中没有汇报都不能作为完成依据。
+
+### 答复与引用核验
+
+普通讨论可先交付已有依据支持的回答。仅涉及论文证据时，若部分引用未通过核验，工作台可分段保留能够讨论的内容，注明待核部分。此时发言带有 `outcome: "partial"` 和 `verification`，`cited` 只列交付内容中的有效引用。无法保留正文且校对未通过时，只交付可核实的进度和材料。答复的引用状态不改变后台批次状态。
+
+已有完整首答时，后台仅在本批有新发现或研究者要求汇报时追加答复。补充答复的引用未通过核验时，`paperBatch.verification` 记录原因，批次可正常结束，对话中不追加这条答复。缺少完整首答时，后台仍可根据本批材料回应原问题。
 
 ### 后台作业
 
@@ -129,16 +149,28 @@ POST /api/run 接收 JSON 对象。id 是项目身份，serial 取最近读到�
 
 ### 关闭网页后的回执解读
 
-使用者可在本机通用设置里单独勾选下一条问题的后台解读。客户端随这一次 `talk` 发送 `reviewAfterClose:true`。本机服务仅在内存中短暂持有该模型连接，对照这一轮负责人已放行的实验作业与尝试。原答复保存后最多等待 30 分钟；停止或暂停会撤销，服务重启失效。网页和后台同时领取共用同一份解读。其他作业、后续研究问题和新尝试需要自己的授权。没有解读时仍能回查实际回执和原件。
+使用者可在本机通用设置里单独勾选下一条问题的后台解读。客户端随这一次 `talk` 发送 `reviewAfterClose:true`。若准入阶段返回 `project_busy` 或 `stale_project`，本页保留原会话和原连接上的一次性许可。回执丢失导致是否受理不明时，客户端不自动复用许可。本机服务仅在内存中短暂持有该模型连接，对照这一轮负责人已放行的实验作业与尝试。原答复保存后最多等待 30 分钟；停止或暂停会撤销，服务重启失效。网页和后台同时领取共用同一份解读。前台自动领取需匹配本页原会话、操作与原连接的凭据代次。用户手动要求解读时使用当前连接。其他作业、后续研究问题和新尝试需要自己的授权。没有解读时仍能回查实际回执和原件。
 
 `GET /api/execution-task` 上的 `directions` 返回该次发言适用的目标版本，包含同一项目后来对该版验收项登记的复核。`requirementReviews` 只列本条发言实际提交的复核。配置了实测覆盖的验收项可以回读 `coverage.matched`、`missing`、`rows` 与原件位置。
 
 后台科学拟单沿原问题的执行记录返回 `workType: scientific_draft`、阶段和宿主观测的时间。代码冻结后有 `jobId` 和 `fingerprint`，负责人作出决定后有理由和审阅时间。状态为已放行时，用该作业号读取运行尝试和产物。停止拟单只影响该委托，已经启动的进程有单独的停止入口。
 
+点击研序标志打开项目选择页。桌面折叠后和移动端可从顶栏进入。首页支持搜索项目名和会话名，选择项目后列出该项目的会话。已置顶的会话在侧栏只出现一次，项目页仍保留它的归属。正在办理时打开其他会话只能预览，返回对话会回到原任务。
+
+前端路由使用 `#home`、`#home/<编码后的项目 ID>`、`#knowledge`、`#experiments` 和无片段的对话页。`createWorkspaceNavigation` 提供 `current()`、`sync()` 与 `run(action, id)`。`home`、`knowledge`、`experiments` 和 `chat` 用于切换视图。`session`、`new`、`create`、`restore`、`preferences` 交给宿主处理。新入口沿用这个调用方式，不用另存会话或另建 HTTP 接口。
+
 项目与会话目录通过 `/api/sidebar` 修改。两者支持置顶、重命名与归档。恢复入口在侧栏底部的「设置 → 已归档」。会话显示名保存在目录内。项目归档时保留成员关系与原置顶状态，单独归档的会话由其自己的恢复操作控制。归档不会中断后台作业。
 
 新会话只能加入可见的项目分组。保存前分组已归档或移除时，带过期分组的创建返回 404 并回滚。工作台刷新目录后将草稿存为独立会话。
 
-`POST /api/model/test` 接收模型地址、协议、模型名和密钥。它发送固定的 JSON 探测，不创建会话。成功返回 `{"ok":true}`，鉴权、协议或连接错误通过标准错误响应返回。
+`POST /api/model/test` 接收模型地址、协议、模型名和密钥。它发送固定的 JSON 探测，不创建会话。连接测试与本机 OpenCode 对话共用地址解析，完整的 Anthropic Messages 路径如 `/proxy/messages` 保持原样。成功返回 `{"ok":true}`，鉴权、协议或连接错误通过标准错误响应返回。
 
-模型测试可选 purpose=vision，用内置色块验证图像输入。前台 talk 接收 attachments，含项目内的文档 ID 或带文件名的 PNG、JPEG、WebP 图片。model.imageInput.routing=auto 时首选当前对话模型。服务明确拒绝图片时，已有 reader 连接执行读图并向负责人交付具名观察。认证失败、限流和连接错误沿原连接报错。旧客户端省略 routing 时沿用其读图工具路由。
+模型测试可选 purpose=vision，用内置色块验证图像输入。前台 talk 接收 attachments，含已有或随本轮提交的文档 ID，或带文件名的 PNG、JPEG、WebP 图片。model.imageInput.routing=auto 时首选当前对话模型。服务明确拒绝图片时，已有 reader 连接执行读图并向负责人交付具名观察。认证失败、限流和连接错误沿原连接报错。旧客户端省略 routing 时沿用其读图工具路由。
+
+## 目标推进期间带附件提问
+
+`POST /api/run` 的 `talk` 支持可选 `documents`。新文档与已有文档都在 `attachments` 以 `{kind:"document",id}` 引用，最多 12 个附件。只将新材料放入 `documents`。发送时携带当前 `serial` 与本次唯一 `op`。工作台等自动回合让出负责人，将新材料与待处理问题一起保存到最新项目。重复操作沿用同一 `op`。其他窗口已改变前台进度时会收到 `stale_project`，需刷新后核对。
+
+- 文本提交 `title`、`abstract`、`coverage`、`sourceKind`（使用者提供的阅读文本）和 `id`。编号为 `DOC-` 加 UTF-8 文件名、换行符 LF 及正文拼接后的 SHA-256 前 24 位小写十六进制。
+- PDF 先通过 `POST /api/pdf` 上传原件，`original` 为返回的完整哈希，`id` 为 `PDF-` 加哈希前 24 位。提交文件名、页数 `pageCount`、正文、覆盖说明和类型。有文本时类型为「PDF 原文文本」并带 `textPageCount`，无文本时类型为「PDF 原页」且正文为空。
+- 已有材料仍可直接引用。独立编辑项目时 `POST /api/save` 仍按完整快照和版本校验，运行期间可能返回 `project_busy`。

@@ -1,22 +1,78 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {createServer} from 'node:http';
+import {createServer,IncomingMessage,ServerResponse} from 'node:http';
+import {Duplex} from 'node:stream';
 import {test} from 'node:test';
 import {z} from 'zod';
 import {registerWidgetTools} from '../app/opencode/widget-tools.mjs';
 import {widgetLimits} from '../app/workflow/widgets.mjs';
 import {createWorkflow} from '../app/workflow/engine.mjs';
 import {createToolServer} from '../app/opencode/tool-server.mjs';
+import {registerReadingTools} from '../app/opencode/reading-tools.mjs';
 import {createTurnTiming} from '../app/opencode/turn-timing.mjs';
 import {createRunActivity} from '../app/opencode/run-activity.mjs';
 import {describeDiagnostic,hasToolDiagnostic} from '../app/workflow/tool-diagnostics.mjs';
 
+test('arXiv 概览仅补全唯一可核对的候选版本，冲突和缺项按原编号接续',async()=>{
+  const key='ARXIV-2401-12345';
+  const candidate=v=>({id:key+v,source:'arXiv',title:'合成题录',abstract:'合成摘要 '+v,
+    url:'https://arxiv.org/abs/2401.12345'+v,pdf:'https://arxiv.org/pdf/2401.12345'+v});
+  const first=candidate('v1'),second=candidate('v2');
+  const project={papers:[],cp:{paperCandidates:[second]}};
+  const signal=new AbortController().signal,activity=createRunActivity({question:'合成题录',signal});
+  const tools=createToolServer({signal,note:activity.record});
+  registerReadingTools(tools,{project,signal,note(){},save(){}},tools.supplied);
+  // Exercise the SDK and diagnostic mapping entirely in memory.
+  async function read(id,view='overview'){
+    const request={id:1,jsonrpc:'2.0',method:'tools/call',params:{name:'read_paper',arguments:{key:id,view}}};
+    const bytes=[];
+    const socket=new Duplex({read(){},write(chunk,encoding,done){bytes.push(chunk);done();}});
+    const req=new IncomingMessage(socket);
+    req.url='/internal/tools';req.method='POST';
+    req.headers={host:'localhost',accept:'application/json, text/event-stream','content-type':'application/json'};
+    req.rawHeaders=Object.entries(req.headers).flat();
+    req.push(Buffer.from(JSON.stringify(request)));req.push(null);
+    const res=new ServerResponse(req);res.assignSocket(socket);
+    try{
+      const done=once(res,'finish');
+      await tools.serve(req,res,request);await done;
+      const {result}=JSON.parse(Buffer.concat(bytes).toString().split('\r\n\r\n')[1]);
+      return JSON.parse(result.content[0].text);
+    }finally{res.emit('close');socket.destroy();}
+  }
+  const inferred=await read(key);
+  assert.equal(inferred.id,second.id);
+  assert.equal(project.cp.archivedEvidence[inferred.evidenceRef].origin.paper,second.id);
+  assert.equal((await read(second.id)).evidenceRef,inferred.evidenceRef);
+  assert.deepEqual((await read(key,'receipt')).receipts,[]);
+  const missing=await read(first.id);
+  assert.equal(missing.code,'paper_key_not_found');assert.match(missing.next,/search_papers/);
+  project.cp.paperCandidates.push(first);
+  const conflict=await read(key);
+  assert.equal(conflict.code,'paper_version_required');
+  assert.deepEqual(conflict.choices.sort(),[first.id,second.id]);assert.match(conflict.next,/完整编号/);
+  const diagnostics=activity.history.map(describeDiagnostic).filter(Boolean);
+  assert.deepEqual(diagnostics.map(d=>d.code),[missing.code,conflict.code]);
+  assert(!JSON.stringify(diagnostics).includes(key));
+  assert.equal((await read(first.id)).id,first.id);
+  project.cp.paperCandidates=[second];
+  project.cp.pendingReadings=[{key:first.id,paper:first}];
+  assert.equal((await read(key)).code,conflict.code);
+  project.papers=[{...first,id:key,title:'本地已有材料'}];
+  assert.equal((await read(key)).title,'本地已有材料');
+  project.papers=[];project.cp.pendingReadings=[];
+  for(const mismatch of [{url:first.url},{pdf:first.pdf},{source:'OpenAlex'},{url:second.url.replace('arxiv.org','example.invalid')}]){
+    project.cp.paperCandidates=[{...second,...mismatch}];
+    assert.equal((await read(key)).code,missing.code);
+  }
+});
+
 // Use actual HTTP close events and the SDK wire format. Never invoke a real job or model here.
-async function fixture(t,timing) {
+async function fixture(t,timing,options={}) {
   const controller = new AbortController();
   const stages = [];
   const activity=createRunActivity({question:'合成测试',signal:controller.signal});
-  const tools = createToolServer({signal: controller.signal,timing,role:'resources', note:(stage,info)=>{stages.push(stage);activity.record(stage,info);}});
+  const tools = createToolServer({...options,signal: controller.signal,timing,role:'resources', note:(stage,info)=>{stages.push(stage);activity.record(stage,info);}});
   const received = new Map(), disconnected = new Map();
   const http = createServer(async (req, res) => {
     const chunks = [];
@@ -46,6 +102,26 @@ async function fixture(t,timing) {
     return {admitted, closed, response};
   }, call(name,args={},signal) { return this.request('tools/call',{name,arguments:args},signal); }};
 }
+
+test('按需工具只公布本岗登记项，错误参数和未获权限的工具均不能执行',async t=>{
+ const bridge=await fixture(t,undefined,{activeTools:new Set(),allowedTools:new Set(['check_input'])});
+ let calls=0;
+ bridge.tools.sharedTool('other_role','unavailable',{},()=>assert.fail('越岗执行'));
+ bridge.tools.sharedTool('check_input','复核输入',{count:z.number().int().positive()},({count})=>{calls++;return {count};});
+ const list=await bridge.request('tools/list',{}).response;
+ assert.deepEqual(list.tools.map(t=>t.name),['describe_tool','use_tool']);
+ assert.deepEqual(list.tools[0].inputSchema.properties.name.enum,['check_input']);
+ const call=async(name,args)=>bridge.call('use_tool',{name,args}).response;
+ assert((await call('other_role',{})).isError);
+ assert((await call('use_tool',{})).isError);
+ const bad=await call('check_input',{count:'private-example'});
+ assert(bad.isError);assert(!JSON.stringify(bad).includes('private-example'));
+ assert.equal(JSON.parse(bad.content[0].text).tool,'check_input');
+ assert.equal(calls,0);
+ assert.deepEqual(JSON.parse((await call('check_input',{count:3})).content[0].text),{count:3});
+ assert.equal(calls,1);
+ assert.equal(bridge.tools.log.at(-1),'check_input');
+});
 
 test('native tool handlers keep their single argument unless registered for delivery notifications', async t => {
   const bridge = await fixture(t);
@@ -211,4 +287,29 @@ test('measures only admitted work, with no double counting across simultaneous t
  finished();finished();
  clock=30;other();
  assert.deepEqual(timing.snapshot(),{materialsMs:25,experimentMs:25,coveredMs:30});
+});
+
+test('产物已保存但回传中断时，当前岗位必须重新取回才能据此复算',async t=>{
+ const {registerJobAccess}=await import('../app/opencode/workbench-jobs.mjs');
+ const bridge=await fixture(t),reads=new Set(),project={id:'study',cp:{}};
+ const entered=Promise.withResolvers(),resume=Promise.withResolvers(),saved=Promise.withResolvers();
+ const body=Buffer.from('{"rows":[]}');
+ const hostJobs={
+  get:()=>({id:'run'}),
+  readReceipt:()=>({receiptRef:'X:host-job/study/run/1',receipt:{artifacts:[{name:'rows.json',sha256:'a'.repeat(64),bytes:body.length}]}}),
+  async readArtifact(){entered.resolve();await resume.promise;return body;}
+ };
+ registerJobAccess(bridge.tools.sharedTool,'resources',reads,new Set(),{project,hostJobs,save:()=>saved.resolve()});
+ const locator={id:'run',attempt:1,name:'rows.json'},cancel=new AbortController();
+ const pending=bridge.call('read_job_artifact',locator,cancel.signal);
+ await entered.promise;
+ cancel.abort();await assert.rejects(pending.response,{name:'AbortError'});await pending.closed;
+ resume.resolve();await saved.promise;
+ const [ref]=Object.keys(project.cp.archivedEvidence);
+ const row={ref,row:'/rows/0'};
+ const rejected=await bridge.call('measure_artifact_pair',{operation:'numeric_difference',left:row,right:row}).response;
+ assert.equal(rejected.isError,true);assert.match(rejected.content[0].text,/本轮回读/);
+ assert(!reads.has(ref));
+ assert(!(await bridge.call('read_job_artifact',locator).response).isError);
+ assert(reads.has(ref));
 });

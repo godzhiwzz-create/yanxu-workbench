@@ -1,3 +1,5 @@
+import {memoryFacts} from './memory-facts.mjs';
+
 export async function runExperimentWithReceipt(batch) {
   const {runExperiment}=await import('./experiment.mjs');
   return recordExecution('local-paired-v1',()=>runExperiment(batch),'runExperiment(batch)');
@@ -19,7 +21,7 @@ export async function recordExecution(executor,execute,timingScope='adapter.run(
       const os = await import('node:os');
       device.cpuModel = os.cpus()[0]?.model?.trim() || null;
       const bytes = os.totalmem();
-      if (Number.isSafeInteger(bytes) && bytes > 0) device.totalMemoryBytes = bytes;
+      Object.assign(device,memoryFacts({totalMemoryBytes:bytes}));
     } catch {
       // Some hosts restrict OS queries. Keep any unavailable hardware fields null.
     }

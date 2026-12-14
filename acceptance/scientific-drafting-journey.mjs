@@ -2,6 +2,8 @@
 // so we can hold drafting and review open while another foreground turn finishes.
 import assert from 'node:assert/strict';
 import {createWorkflow} from '../app/workflow/engine.mjs';
+import {workMandates} from '../app/workflow/work-mandates.mjs';
+import {calibrationPdf} from './reader-fixture.mjs';
 import {spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
@@ -23,12 +25,15 @@ const correctProgram=[
 ].join('\n');
 const goalProgram=correctProgram+'\nPath("observations.csv").write_text("value\\n"+"\\n".join(map(str,values)))';
 const cases=new Map();
-for(const [kind,outlier] of Object.entries({success:12,rejection:15,revised:18,stopped:21,failure:24,mismatched:27,truncated:30,badContinuation:33,goal:9,environmentMandate:36})){
+for(const [kind,outlier] of Object.entries({success:12,rejection:15,revised:18,stopped:21,failure:24,mismatched:27,truncated:30,badContinuation:33,goal:9,environmentMandate:36,reusedMandate:36,failedMeasurement:42})){
  const values=[1,2,outlier];
- const question='对于 '+values.join('、')+' 这三次延时观测，一次偏高会怎样影响均值和中位数？可以在本机简单验证一下。'+(kind==='goal'?'请持续推进到能解释结论边界。':'');
+ const question=kind==='reusedMandate'?'以同一组三次观测独立核对，均值是否超过十二？请在原对话交回验收。':'对于 '+values.join('、')+' 这三次延时观测，一次偏高会怎样影响均值和中位数？可以在本机简单验证一下。'+(kind==='goal'?'请持续推进到能解释结论边界。':'');
  cases.set(question,{kind,values,question,id:randomUUID(),operation:randomUUID(),draft:Promise.withResolvers(),
   submitAfterPreview:Promise.withResolvers(),review:Promise.withResolvers(),ack:Promise.withResolvers(),lateForeground:Promise.withResolvers(),reviewCount:0,continuationCount:0,draftCount:0,postOrderCalls:0,reviewStreams:{}});
 }
+const followupRoot='在这组数上核对均值和阈值的关系，还要指出它相对中位数的差值。';
+const followupChild='沿刚才的委托补交均值减中位数的差值。';
+const failedProgram='raise RuntimeError("controlled missing observation")';
 const truncatedFirstReview=new Set(['success','rejection','truncated','badContinuation']);
 const emptyLimitedReply={content:'',finish:'length'};
 const errors=[];
@@ -51,16 +56,32 @@ function handle(promise,label){
 const tool=(name,args)=>({name,args});
 const answer=content=>({content});
 function director(packet,reply){
- if(packet.question===followup)return answer(explanation);
+ if(packet.question===followup){
+  if(packet.userAttachments)priority.attachments=packet.userAttachments;
+  return answer(explanation);
+ }
  if(packet.question===changedQuestion){
   return reply?answer('已记录新的研究方向。'):tool('yanxu_record_direction',{direction:'比较测量单位的差异',mode:'proceed'});
  }
+ if([followupRoot,followupChild].includes(packet.question)){
+  const prior=[...cases.values()].find(t=>t.kind==='reusedMandate');
+  if(reply)return answer('已交由实验主管核对。');
+  return tool('yanxu_request_scientific_job',{initialAnswer:'我会用已冻结的同一组观测复核。',followUp:'return_result',
+   purpose:packet.question,deliverable:'比较均值和阈值并计算差值',environmentRef:'ENV1',input:{values:prior.values},
+   ...(packet.question===followupChild?{mandateRef:prior.rootRef}:{})});
+ }
  const test=cases.get(packet.question);
  assert(test,'未识别的科研问题 '+packet.question);
+ if(test.kind==='reusedMandate'){
+  if(!reply)return tool('yanxu_read_host_job',{id:test.previous.id,attempt:1});
+  if(reply.receiptRef)return tool('yanxu_request_scientific_job',{initialAnswer:'已读到均值为 13。['+reply.receiptRef+'] 由实验主管按本次阈值交回核对。',
+   followUp:'return_result',purpose:'核对三次观测的均值是否超过十二',deliverable:'给出阈值比较',environmentRef:'ENV1',input:{values:test.values}});
+  return answer('正在核对本次阈值。');
+ }
  if(!reply)return tool('yanxu_record_direction',{direction:'比较含偏高观测的均值和中位数',mode:'proceed'});
  if(!reply.ref){
   assert.equal(reply.mode,'proceed');
-  const response=test.kind==='rejection'?{mode:'sync'}:{initialAnswer,...(test.kind==='environmentMandate'?{followUp:'return_result'}:{})};
+  const response=test.kind==='rejection'?{mode:'sync'}:{initialAnswer,...(['environmentMandate','failedMeasurement'].includes(test.kind)?{followUp:'return_result'}:{})};
   return tool('yanxu_request_scientific_job',{...response,purpose:'比较含偏高观测的均值和中位数',...(test.kind==='environmentMandate'?{}:{environmentRef:'system'}),input:{values:test.values}});
  }
  assert.equal(reply.workType,'scientific_draft','普通科研请求应立即收到后台拟单的回执');
@@ -85,16 +106,32 @@ async function getReply(body,res,sessionId){
  }
  const last=body.messages.at(-1);
  const reply=last.role==='tool'?JSON.parse(last.content):null;
- if(packet.task?.startsWith('验收一次科研委托'))return answer(JSON.stringify({receiptRef:packet.input.report.receiptRef,state:'accepted',finding:'验收本次实测均值。'}));
+ if(packet.task?.startsWith('验收一次科研委托')){
+  const {question,report,receipt}=packet.input;
+  const state=receipt.status==='failed'||question===followupRoot?'needs_work':'accepted';
+  return answer(JSON.stringify({receiptRef:report.receiptRef,state,finding:report.finding}));
+ }
  if(packet.input?.sourceRef&&!body.tools){
   return answer(JSON.stringify({sourceRef:packet.input.sourceRef,interpretation:'结果记录了本次均值和中位数。'}));
  }
  if(packet.task?.startsWith('交回原科研工单的实测报告')){
   const once=[...cases.values()].find(t=>t.kind==='environmentMandate');
+  const failed=[...cases.values()].find(t=>t.kind==='failedMeasurement');
+  if(packet.input.jobId===failed.inspected?.id){
+   if(!reply)return tool('experiment_read_mandate_measurement',{});
+   assert.equal(reply.status,'failed');
+   return answer(JSON.stringify({finding:'未取得有效读数。',gap:'计算未成功。',nextAction:'核对输入。',refs:[reply.receiptRef]}));
+  }
   if(packet.input.jobId===once.inspected?.id){
    if(!reply)return tool('experiment_read_mandate_measurement',{});
    assert.equal(reply.result.mean,13);once.ownerReport=true;
-   return answer(JSON.stringify({finding:'均值为 13。',gap:'',nextAction:'',refs:[reply.receiptRef]}));
+   if([followupRoot,followupChild].includes(packet.input.step)){
+    const extra=packet.input.step===followupChild;
+    if(extra)assert.equal(packet.input.priorReview.state,'needs_work');
+    return answer(JSON.stringify({finding:extra?'均值减中位数为 11。':'尚未核对差值。',gap:'',nextAction:'',refs:[reply.receiptRef]}));
+   }
+   const finding=packet.input.request.deliverable==='给出阈值比较'?'均值 13 超过阈值 12。':'均值为 13。';
+   return answer(JSON.stringify({finding,gap:'',nextAction:'',refs:[reply.receiptRef]}));
   }
   const test=[...cases.values()].find(t=>t.kind==='goal');
   const allowed=body.tools.map(t=>t.function.name);
@@ -137,6 +174,20 @@ async function getReply(body,res,sessionId){
   const entries=packet.backgroundInvestigations||[];
   const root=entries.find(entry=>entry.workType==='scientific_draft'&&entry.ref===entry.mandateRef);
   const follow=root&&entries.find(entry=>entry.mandateRef===root.ref&&entry.ref!==root.ref);
+  if(follow?.stage==='blocked'){
+   if(!reply)return tool('yanxu_read_host_job',{id:follow.jobId,includeManifest:true});
+   if(reply.manifest){
+    assert.equal(reply.fingerprint,test.inspected.fingerprint);
+    assert.deepEqual(reply.manifest.input,{values:[1,2,15]});
+    return tool('yanxu_run_host_job',{id:follow.jobId,reason:'恢复后核对过补测代码、预算和冻结输入，仍符合原方向。'});
+   }
+   if(reply.id){
+    assert.equal(reply.attempt,1);
+    assert.equal(reply.authorization.decision.draftRef,follow.ref);
+    return tool('yanxu_update_research_goal',{decision:'wait',note:'已重新审定，等待补测。'});
+   }
+   return answer('恢复原补测，等候运行回执。');
+  }
   const job=packet.hostJobs?.find(j=>j.id===(follow||root)?.jobId&&j.status==='succeeded');
   if(job){
    if(!reply)return tool('yanxu_read_host_job',{id:job.id});
@@ -196,7 +247,7 @@ async function getReply(body,res,sessionId){
   assert.equal(test.inspected.code,job.manifest.code);
   if(test.kind==='truncated')return emptyLimitedReply;
   if(test.kind==='badContinuation')return answer('{"decision":');
-  const valid=job.manifest.code===(test.kind==='goal'?goalProgram:correctProgram);
+  const valid=job.manifest.code===(test.kind==='failedMeasurement'?failedProgram:test.kind==='goal'?goalProgram:correctProgram);
   return answer(JSON.stringify({decision:valid?'approve':'reject',jobId:job.id,fingerprint:job.fingerprint,
    reason:valid?'核对原单源码，正确计算了均值和中位数。':'原单代码返回第一条观测而非中位数。'}));
  }
@@ -214,15 +265,18 @@ async function getReply(body,res,sessionId){
   return answer(JSON.stringify({packages:[],torchChannel:'pypi',targetDevice:'cpu'}));
  }
  const input=packet.input;
- const test=cases.get(input?.questionAtIssue);
+ const reused=[followupRoot,followupChild].includes(input?.questionAtIssue);
+ const test=reused?[...cases.values()].find(t=>t.kind==='reusedMandate'):cases.get(input?.questionAtIssue);
  assert(test,'未识别后台任务 '+JSON.stringify({task:packet.task,fields:Object.keys(input||{})}));
  assert(input.orderId);
- if(test.kind==='goal')assert.match(input.turn,/^Q[1-9]\d*$/);else assert.equal(input.turn,'Q1');
+ if(test.kind==='goal')assert.match(input.turn,/^Q[1-9]\d*$/);
+ else if(reused)assert.equal(input.turn,input.questionAtIssue===followupRoot?'Q4':'Q5');
+ else assert.equal(input.turn,test.kind==='reusedMandate'?'Q3':'Q1');
  if(packet.task.startsWith('设计并登记本次科学计算')){
   const submit='experiment_submit_python_job';
   if(input.mandateRef){
    assert.equal(input.mandate.ref,input.mandateRef);
-   assert.equal(input.mandate.deliverable,'交付两组均值、中位数与实测依据');
+   assert.equal(input.mandate.deliverable,reused?'比较均值和阈值并计算差值':'交付两组均值、中位数与实测依据');
    assert.equal(input.mandate.lastReview.state,'needs_work');
    assert(input.mandate.lastReview.receiptRef);
   }
@@ -230,8 +284,9 @@ async function getReply(body,res,sessionId){
   assert(declaration);
   assert(Object.hasOwn(declaration.parameters.properties,'validateOnly'),'实验岗的工具定义应公开只校验选项');
   assert(!body.tools.some(t=>t.function.name.endsWith('_run_host_job')),'实验岗不能给自己的代码放行');
-  const code=test.kind==='rejection'?correctProgram.replace('median(values)','values[0]'):correctProgram;
+  const code=test.kind==='failedMeasurement'?failedProgram:test.kind==='rejection'?correctProgram.replace('median(values)','values[0]'):correctProgram;
   const spec={title:'核算观测的均值和中位数',environmentRef:'system',code,input:{values:input.input?.values||test.values},timeoutSeconds:15};
+  if(test.kind==='reusedMandate')spec.environmentRef='ENV1';
   if(test.kind==='goal'){spec.code=goalProgram;spec.outputs=['observations.csv'];}
   if(test.kind==='environmentMandate'){
    if(!test.truncatedDraftSession){test.truncatedDraftSession=sessionId;return emptyLimitedReply;}
@@ -270,18 +325,18 @@ async function getReply(body,res,sessionId){
  const job=input.job;
  assert(job?.id);
  assert.match(job.fingerprint,/^[a-f0-9]{64}$/);
- assert.equal(job.attempt,0);
+ assert.equal(job.attempt,test.kind==='reusedMandate'?1:0);
  assert.deepEqual(job.manifest.input,input.request?.input||{values:test.values});
- if(test.kind==='environmentMandate'){
+ if(['environmentMandate','reusedMandate'].includes(test.kind)){
   assert.equal(input.dependencies.length,1);assert.equal(input.dependencies[0].capability,'python.environment');
  }else assert.deepEqual(input.dependencies,[]);
  assert(sessionId,'受控模型应能确定本次原生审阅会话');
  test.reviewSession=sessionId;
  test.reviewCount++;
  test.inspected={id:job.id,fingerprint:job.fingerprint,code:job.manifest.code};
- await waitForRelease(test.review,res);
+ await waitForRelease(test.supplementReview&&input.request.mandateRef?test.supplementReview:test.review,res);
  if(truncatedFirstReview.has(test.kind))return emptyLimitedReply;
- const valid=job.manifest.code===(test.kind==='goal'?goalProgram:correctProgram);
+ const valid=job.manifest.code===(test.kind==='failedMeasurement'?failedProgram:test.kind==='goal'?goalProgram:correctProgram);
  return answer(JSON.stringify({decision:valid?'approve':'reject',jobId:job.id,fingerprint:test.kind==='mismatched'?'bad-fingerprint':job.fingerprint,
   reason:valid?'读取三条冻结观测，标准库按排序计算中位数，可以运行。':'源码取第一条代替中位数，需退回修改。'}));
 }
@@ -479,6 +534,41 @@ async function drive(t){
 try{
  await start();
  for(const test of cases.values()){
+  if(test.kind==='reusedMandate'){
+   const first=[...cases.values()].find(t=>t.kind==='environmentMandate');
+   test.id=first.id;test.previous=first.inspected;
+   const before=await open(test);
+   const sent=await api('/api/run',{id:test.id,serial:before.serial,op:test.operation,question:test.question,action:'talk',model,reviewAfterClose:true});
+   const turn=sent.cp.discussionLog.at(-1),receiptRef=(await detail(test,test.previous.id)).receiptRef;
+   assert.deepEqual(turn.cited,[receiptRef]);assert.equal(turn.followUp,'return_result');
+   test.ref=turn.dispatchRef;test.draft.resolve();test.review.resolve();
+   const complete=await until(test,p=>row(p,test)?.data.outcome?.state==='accepted','首答已引用旧实测，新委托仍须独立交回并验收');
+   const roots=Object.values(complete.cp.archivedEvidence).filter(e=>e.origin?.mandate);
+   assert.equal(roots.length,2);assert.equal(complete.hostJobs.length,2);
+   assert.equal(row(complete,test).data.outcome.finding,'均值 13 超过阈值 12。');
+   assert.equal((await detail(test,test.previous.id)).attempt,1);
+   for(const root of roots){
+    const report=root.data.deliveryReports[receiptRef];
+    assert.equal(root.data.outcome.receiptRef,receiptRef);assert.equal(root.data.outcomeHistory.length,1);
+    assert.equal(report.mandateRef,root.ref);assert.equal(report.sessionId,root.origin.sessionId);
+   }
+   const ask=(snapshot,question)=>api('/api/run',{id:test.id,serial:snapshot.serial,op:randomUUID(),question,action:'talk',model,reviewAfterClose:true});
+   const firstRound=await ask(complete,followupRoot);
+   test.rootRef=firstRound.cp.discussionLog.at(-1).dispatchRef;
+   const firstReview=await until(test,p=>p.cp.archivedEvidence[test.rootRef]?.data.outcome?.state==='needs_work','首问未交回缺口');
+   const secondRound=await ask(firstReview,followupChild);
+   const childRef=secondRound.cp.discussionLog.at(-1).dispatchRef;
+   const revised=await until(test,p=>p.cp.archivedEvidence[test.rootRef]?.data.outcome?.state==='accepted','复用回执的补问没有独立验收');
+   const revisedRoot=revised.cp.archivedEvidence[test.rootRef];
+   assert.deepEqual(revisedRoot.data.outcomeHistory.map(o=>o.sourceRef),[test.rootRef,childRef]);
+   assert.deepEqual(Object.values(revisedRoot.data.deliveryReports).map(r=>r.finding),['尚未核对差值。','均值减中位数为 11。']);
+   assert.equal((await detail(test,test.previous.id)).attempt,1,'补充分析没有再次执行同一程序');
+   assert.equal((await task(test,'Q4')).delegations[0].outcome.state,'needs_work');
+   assert.equal((await task(test,'Q5')).delegations[0].outcome.state,'accepted');
+   console.log('通过 · 同一委托追加问题复用同一回执，首问和补问分别保留报告、验收和原问归属。');
+   console.log('通过 · 两张独立委托复用同一次 CPU 实测，第二次首答已引用旧回执，两个原岗会话仍分别回报并由负责人验收。');
+   continue;
+  }
   if(test.kind==='environmentMandate'){
    await api('/api/run',{id:test.id,serial:0,op:test.operation,question:test.question,action:'talk',model,reviewAfterClose:true});
    const preparing=await until(test,p=>test.envStarted&&p.environmentOrders?.length===1,'资源岗没有在原委托内接手');
@@ -499,11 +589,30 @@ try{
    console.log('通过 · 一张科研目标工单内由实验岗请求资源岗准备环境，研究者可同时追问，环境与 CPU 实验按同一目标交付。');
    continue;
   }
+  if(test.kind==='failedMeasurement'){
+   test.draft.resolve();test.review.resolve();
+   const sent=await api('/api/run',{id:test.id,serial:0,op:test.operation,question:test.question,action:'talk',model,reviewAfterClose:true});
+   test.ref=sent.cp.discussionLog.at(-1).dispatchRef;
+   const done=await until(test,p=>row(p,test)?.data.outcome?.state==='needs_work','失败后没有自动交负责人判断');
+   assert.equal(row(done,test).data.outcome.finding,'未取得有效读数。');
+   assert.deepEqual(done.hostJobs.map(j=>[j.attempt,j.status]),[[1,'failed']]);
+   console.log('通过 · CPU 作业失败后自动交回原岗与负责人记录缺口，未擅自重跑。');
+   continue;
+  }
   if(test.kind!=='goal'){await drive(test);continue;}
+  test.supplementReview=Promise.withResolvers();
   await talk(test,0,test.question,test.operation);
   const during=await until(test,p=>test.draftStarted&&p.cp.discussionLog?.some(turn=>turn.goalSource),'自然语言派单后未开始目标办理');
   assert.equal(during.cp.discussionLog[0].followUp,'pursue_goal');
   test.draft.resolve();test.review.resolve();
+  const supplement=p=>Object.values(p.cp.archivedEvidence).find(e=>e.origin?.mandateRef);
+  await until(test,p=>test.reviewCount===2&&supplement(p)?.data.stage==='reviewing','未进入原单补测审阅');
+  assert.equal((await api('/api/goal',{id:test.id,action:'pause'})).state,'paused');
+  test.supplementReview.resolve();
+  const paused=await until(test,p=>supplement(p)?.data.status==='failed','暂停应使旧审阅失效');
+  assert.equal(supplement(paused).data.stage,'blocked');
+  assert.equal((await detail(test,test.inspected.id)).attempt,0,'先前的审阅决定不能越过暂停');
+  await api('/api/goal',{id:test.id,action:'resume',model});
   await until(test,p=>p.cp.discussionLog.at(-1)?.cited.includes(test.goalEvidence),'实测结果没有自动回到目标讨论');
   const deadline=Date.now()+timeout;
   let state;
@@ -515,6 +624,11 @@ try{
   assert.equal(entries.filter(e=>e.origin.mandate).length,1);
   const root=entries.find(e=>e.origin.mandate),continuation=entries.find(e=>e.origin.mandateRef===root.ref);
   assert(continuation);
+  assert.equal(continuation.data.stage,'approved');
+  const [mandate]=workMandates(finished);
+  assert.equal(mandate.state,'accepted');assert.equal(mandate.deliveryRef,test.goalEvidence);
+  assert.deepEqual(mandate.jobAttempts.map(j=>[j.draftRef,j.attempt,j.status]),[[root.ref,1,'succeeded'],[continuation.ref,1,'succeeded']]);
+  assert.equal((await task(test,continuation.origin.task.turn)).jobs.find(j=>j.id===continuation.data.jobId).receipts[0].ref,test.goalEvidence);
   assert.equal(root.origin.mandate.deliverable,'交付两组均值、中位数与实测依据');
   assert.deepEqual(root.data.outcomeHistory.map(row=>row.state),['needs_work','accepted']);
   assert.equal(root.data.outcome.receiptRef,test.goalEvidence);assert.equal(root.data.outcome.jobId,continuation.data.jobId);
@@ -526,6 +640,9 @@ try{
   assert.equal(report.refs[0],test.goalEvidence);
   assert.equal(finished.cp.archivedEvidence[report.refs[1]].origin.sourceRef,test.goalEvidence,'实测报告的产物行引用必须回到本次补测');
   assert.equal(finished.cp.discussionLog.filter(t=>t.actor!=='system').length,1,'目标内的自动接续不能制造研究者发言');
+  const sessions=finished.cp.discussionLog.map(turn=>turn.calls[0].session);
+  assert.equal(new Set(sessions.filter(Boolean)).size,sessions.length,'每轮自动唤醒须与前台和其他目标轮次分开会话');
+  assert.equal(finished.hostSessions.director,sessions[0],'自动唤醒不能替换原前台会话');
   const decision=(await detail(test,root.data.jobId)).authorization.decision;
   assert.equal(decision.sourceTurn,'Q1');assert.equal(decision.decidedInTurn,'Q1');
   assert.deepEqual((await detail(test,root.data.jobId)).receipt.result,{mean:4,median:2});
@@ -535,16 +652,34 @@ try{
  const started=await talk(initial,1,priorityQuestion);
  await handle(priority.entered.promise,'自动回合没有开始');
  const before=await api('/api/status?id='+priorityId);assert.equal(before.backgroundGoal,true);
- const answered=await talk(initial,started.serial,followup);
+ const title='measure.txt',abstract='Wall time and steady-state latency';
+ const text={id:'DOC-'+createHash('sha256').update(title+'\n'+abstract).digest('hex').slice(0,24),
+  title,abstract,sourceKind:'使用者提供的阅读文本',coverage:'原始记录'};
+ const pdf=await fetch(origin+'/api/pdf',{method:'POST',headers:{'Content-Type':'application/pdf'},body:calibrationPdf()});
+ assert(pdf.ok);
+ const {hash}=await pdf.json();
+ const paper={id:'PDF-'+hash.slice(0,24),original:hash,title:'measurement.pdf',sourceKind:'PDF 原文文本',
+  abstract:'Observed calibration: 31 ms.',coverage:'第 1 页',pageCount:1,textPageCount:1};
+ const documents=[text,paper],attachments=documents.map(doc=>({kind:'document',id:doc.id}));
+ const submission={id:priorityId,serial:started.serial,op:randomUUID(),question:followup,model,action:'talk',documents,attachments};
+ await assert.rejects(api('/api/run',{...submission,serial:0}),/409/);
+ await assert.rejects(api('/api/run',{...submission,documents:[{...text,abstract:'different'}]}),/400/);
+ assert.equal((await api('/api/status?id='+priorityId)).op,before.op);
+ assert.equal((await open(initial)).papers.length,0);
+ const answered=await api('/api/run',submission);
+ assert.deepEqual(priority.attachments.map(x=>x.id),documents.map(x=>x.id));
+ assert.deepEqual(answered.cp.discussionLog.at(-1).attachments,priority.attachments);
+ assert.equal((await api('/api/run',submission)).papers.length,2);
  assert.equal(answered.cp.discussionLog.at(-1).answer,explanation,'科研追问须抢先办理');
  const resumed=await until(initial,p=>p.cp.discussionLog.some(turn=>turn.goalSource?.turn==='Q1'&&turn.answer.includes('端到端墙钟')),'研究者追问后目标尚未自行接续');
  assert.equal(resumed.cp.discussionLog.filter(turn=>turn.actor!=='system').length,2);
- console.log('通过 · 当前发言启用目标后，普通追问可让正在运行的自动回合让出资源，目标在答复后自行接续。');
- console.log('通过 · 同一科研委托完成两次真实 CPU 运行，原实验岗逐次回读 CSV 和实测结果交回报告，负责人据此验收并完成目标。');
+ assert.deepEqual(resumed.papers.map(p=>p.id),documents.map(x=>x.id));
+ console.log('通过 · 自动回合为带文本和 PDF 的追问让出资源，目标自行接续。过期窗口和冲突材料被拒绝，重放无重复。');
+ console.log('通过 · 补测审阅期间暂停，恢复后新会话重新核准原稿，原实验岗逐次回读两次 CPU 实测的 CSV，负责人验收原单并完成目标。');
  console.log('通过 · 真实工作台和 OpenCode 验证了后台拟单时的独立追问、冻结代码审阅、一次放行与 CPU 实测。审阅输出截断时仅在原会话续审一次。拒绝、改向、撤回、拟单失败、指纹错配及续审仍无有效决定均未启动实验。');
 }finally{
  priority.hold.resolve();
- for(const t of cases.values()){t.draft.resolve();t.submitAfterPreview.resolve();t.review.resolve();t.ack.resolve();t.lateForeground.resolve();}
+ for(const t of cases.values()){t.draft.resolve();t.submitAfterPreview.resolve();t.review.resolve();t.supplementReview?.resolve();t.ack.resolve();t.lateForeground.resolve();}
  if(child&&child.exitCode===null&&!child.signalCode){const done=once(child,'exit');child.kill();await handle(done,'工作台没有退出');}
  llm.closeAllConnections();await new Promise(resolve=>llm.close(resolve));
  await rm(home,{recursive:true,force:true});

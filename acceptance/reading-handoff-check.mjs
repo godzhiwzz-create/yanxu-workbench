@@ -13,17 +13,19 @@ import {projectTools} from '../app/opencode/research.mjs';
 import {createWorkflow} from '../app/workflow/engine.mjs';
 import {experimentAdapter} from '../app/workflow/adapters/index.mjs';
 import {roles} from '../app/workflow/roles.mjs';
-import {browserVault} from '../app/workflow/vault.mjs';
+import {browserVault,forkResearch} from '../app/workflow/vault.mjs';
 import {collectLibrary,readWithLibrary} from '../app/workflow/library-intake.mjs';
 import {authorKnowledge} from '../app/workflow/reader-article.mjs';
 import {loadRolePolicy} from '../app/workflow/role-policy.mjs';
-import {publishKnowledge,searchLibrary,missingUnits,matchingEditions,searchQuestions,reviseReading,readEdition as inspectEdition} from '../bin/shared-knowledge.mjs';
+import {publishKnowledge,searchLibrary,missingUnits,matchingEditions,searchQuestions,reviseReading,readEdition as inspectEdition,includeReaderArticles} from '../bin/shared-knowledge.mjs';
 import {readBoardDetail} from '../app/workflow/board.mjs';
 import {readResearchDetail} from '../app/workflow/discuss.mjs';
 import {backup,storeOriginal,unpack} from '../app/opencode/backup.mjs';
 import {createWorkbenchHttp} from '../app/opencode/workbench-http.mjs';
 import {openProjectStore} from '../app/opencode/project-store.mjs';
 import {workbenchLibrary} from '../app/opencode/workbench-library.mjs';
+import {applyPaperChanges,paperState} from '../app/opencode/batch-updates.mjs';
+import {verifiedPaperProgress} from '../app/opencode/verified-progress.mjs';
 import {calibrationPdf,sampleKnowledge} from './reader-fixture.mjs';
 import {extractPdf} from '../app/research/literature.mjs';
 import {pdfPageCache} from '../app/opencode/pdf-page-cache.mjs';
@@ -76,7 +78,7 @@ async function call(name,args){
 async function checkToolContract(){
  const full=(await rpc('tools/list',{})).tools;
  const shared=['lookup','project_state','read_evidence'];
- const interactive=['resolve_handoff','record_direction','review_direction_requirement','consult_handoff','delegate_research','design_experiment','dispatch_plan','import_paper','inspect_project_records','inspect_local_hardware','list_saved_evidence',
+ const interactive=['record_research_note','resolve_handoff','record_direction','review_direction_requirement','consult_handoff','delegate_research','design_experiment','dispatch_plan','import_paper','inspect_project_records','inspect_local_hardware','list_saved_evidence',
   'inspect_experiment_attempt','list_widgets','put_widget','queue_papers','read_archived_experiment','read_environment','read_paper','remove_widget','request_environment','revise_metric_direction','search_discussion','search_papers'];
  assert.deepEqual(full.map(tool=>tool.name).sort(),[...shared,...interactive].sort());
  const dispatch=full.find(tool=>tool.name==='dispatch_plan').inputSchema;
@@ -175,6 +177,18 @@ async function checkLiteratureDirection(source,oldEdition,newEdition,projectPass
   assert.deepEqual(await call('review_direction_requirement',supported),accepted);
   assert.equal(project.cp.requirementReviews.length,2);
   assert.equal((await call('project_state',{turn:'current'})).directions[0].requirements[0].review.status,'supported');
+  const previous={...review,status:'partial',gap:partial.gap};
+  const conflict=await rejectedReview(previous,'review_turn_conflict');
+  assert.equal(conflict.conflict,'superseded');
+  assert.deepEqual(conflict.current,accepted);
+  assert.equal(project.cp.requirementReviews.length,2);
+  const correction={...previous,requestId:'revisit-scope',expectedReviewVersion:conflict.current.reviewVersion};
+  const corrected=await call('review_direction_requirement',correction);
+  assert.equal(corrected.reviewVersion,3);
+  assert.deepEqual(await call('review_direction_requirement',correction),corrected);
+  assert.equal(project.cp.requirementReviews.length,3);
+  assert.deepEqual((await call(conflict.nextCall.tool,conflict.nextCall.arguments)).directions[0].requirements[0].review,corrected);
+  assert.equal((await call('project_state',{})).requirementProgress[0].status,'partial');
   const refs=[samePaper[1],other.evidence[0].ref];
   for(const sample of additional)refs.push((await call('read_paper',{key:sample.id,pages:[1]})).evidence[0].ref);
   tools=connect();
@@ -328,6 +342,11 @@ async function checkLookupPages(){
  knowledge.at(-1).questionUnits=sampleKnowledge({...papers.at(-1),claim:'样例结论',limit:'仅限本次测试',
   evidence:[{key:'abstract_paraphrase'}]}).units;
  knowledge.at(-1).questionUnits[0].question='Diffusion 的比较条件是什么？';
+ for(const [index,node] of knowledge.slice(0,5).entries()){
+  node.questionUnits=structuredClone(knowledge.at(-1).questionUnits);
+  Object.assign(node.questionUnits[0],{question:'色偏',interpretation:index===4?'反例':'支持'});
+ }
+ for(const node of knowledge)node.tags.push('跨页主题');
  const orders=[{id:'K1',status:'accepted',sourceRefs:papers,report:{materials}},{id:'W1',goal:'Diffusion 配对比较'}];
  const experiments=[{id:'E1',orderId:'W1',evidence:[materials[0]],summary:'分页测试结果'}];
  publishKnowledge({runId:'catalog-run',goal:'Diffusion 文献',database:{knowledge,orders,experiments}},'catalog-run');
@@ -342,6 +361,19 @@ async function checkLookupPages(){
  assert.deepEqual(lastArchivePage.papers,[]);
  assert.equal(new Set([...firstArchivePage.experiments,...lastArchivePage.experiments].map(e=>e.run)).size,6);
  assert.deepEqual((await call('lookup',{query:'replica-5'})).experiments.map(e=>e.run),['replica-5']);
+ const top=await call('lookup',{query:'色偏'});
+ assert.equal(top.papers.length,5);
+ assert.equal(top.units.length,3);
+ assert.equal(top.unitCount,5);
+ assert.equal(top.nextUnitOffset,3);
+ const tail=await call('lookup',{query:'色偏',unitOffset:top.nextUnitOffset});
+ assert.equal(tail.nextUnitOffset,null);
+ assert.deepEqual(tail.papers,[]);
+ assert.deepEqual(tail.experiments,[]);
+ const units=[...top.units,...tail.units];
+ assert.equal(new Set(units.map(u=>u.edition)).size,5);
+ assert.equal(units.filter(u=>u.interpretation==='反例').length,1);
+ assert(tail.units.some(u=>u.interpretation==='反例'));
  const expected=new Set(papers.map(p=>p.id));
  for(const query of ['Diffusion','']){
   const first=await call('lookup',{query});
@@ -358,6 +390,17 @@ async function checkLookupPages(){
   assert.deepEqual(new Set(seen.map(p=>p.id)),expected);
   assert.equal(new Set(seen.map(p=>p.ref)).size,25);
  }
+ publishKnowledge({runId:'late-match',goal:'另一个问题',database:{
+  knowledge,orders:[{...orders[0],report:{materials:materials.map(entry=>({...entry,reusedFrom:{...entry,run:'catalog-run'}}))}},{...orders[1],goal:'比较基线'}],
+  experiments:[{...experiments[0],evidence:[materials[20]]}]}},'late-match');
+ const topic=await call('lookup',{query:'跨页主题'});
+ const remaining=await call('lookup',{query:'跨页主题',experimentOffset:topic.nextExperimentOffset});
+ assert.equal(remaining.nextExperimentOffset,null);
+ const linked=[...topic.experiments,...remaining.experiments];
+ assert.equal(linked.length,7);
+ assert(linked.some(e=>e.run==='late-match'&&e.match==='linked-paper'));
+ const mixed=await call('lookup',{query:'Diffusion',experimentOffset:5});
+ assert(mixed.experiments.some(e=>e.run==='late-match'&&e.match==='linked-paper'),'直接命中的实验不能挤掉论文关联实验');
 }
 async function checkCrossProjectRegistration(edition, sourceProject) {
  const store=openProjectStore(home);
@@ -426,6 +469,52 @@ async function checkCrossProjectRegistration(edition, sourceProject) {
    assert.throws(()=>matchingEditions([changed],{[paper.id]:restored.ref}),/锁定版本不符/);
   }finally{process.env.YANXU_LIBRARY_DIR=library;}
  } finally {store.close(); project=sourceProject;tools=connect();}
+}
+async function checkPortableCorrections(source,recipient,refs,expected){
+ const originLibrary=process.env.YANXU_LIBRARY_DIR;
+ const previousProject=project,previousTools=tools;
+ const isolated=await mkdtemp(join(home,'correction-restore-'));
+ const store=openProjectStore(isolated);
+ const origin=()=>'http://127.0.0.1:'+host.address().port;
+ const host=createWorkbenchHttp({home:isolated,web:isolated,store,runs:{},getOrigin:origin});
+ const restore=body=>fetch(origin()+'/api/restore',{method:'POST',headers:{'Content-Type':'application/zip'},body});
+ try{
+  await new Promise(resolve=>host.listen(0,'127.0.0.1',resolve));
+  for(const input of [source,recipient]){
+   process.env.YANXU_LIBRARY_DIR=originLibrary;
+   store.persistProject(structuredClone(input));
+   const exported=await fetch(origin()+'/api/export?id='+input.id);
+   assert.equal(exported.status,200);
+   const zip=new Uint8Array(await exported.arrayBuffer());
+   assert.equal((await restore(zip)).status,200,'原库应能幂等恢复');
+   const portable=await unpack(isolated,zip,()=>{});
+   assert.equal(portable.readingHistory.length,1);
+   assert.equal(portable.readingHistory[0].steps.length,3);
+   process.env.YANXU_LIBRARY_DIR=join(isolated,'empty-'+input.id);
+   const before=store.list(true).length;
+   portable.readingHistory[0].steps.at(-1).ref='f'.repeat(64);
+   const bad=await restore(await backup(isolated,portable));
+   assert(!bad.ok);
+   assert.equal(store.list(true).length,before);
+   assert.deepEqual(searchLibrary(''),[],'拒绝损坏的尾版本时不能留下半条勘误链');
+   const restored=await restore(zip);
+   assert.equal(restored.status,200);
+   project=store.get((await restored.json()).id);
+   tools=connect(undefined,false,invoke,isolated);
+   const latest=refs.at(-1);
+   assert.deepEqual((await call('lookup',{query:''})).papers.map(p=>p.ref),[latest]);
+   assert.equal((await call('read_paper',{key:expected.id})).edition,latest);
+   assert.equal((await call('read_paper',{key:refs[0]})).supersededBy,refs[1]);
+   const page=await (await fetch(origin()+'/api/library?ref='+latest)).json();
+   for(const field of ['article','questionUnits','correction','claim','limit'])assert.deepEqual(page[field],structuredClone(expected[field]));
+   for(let i=0;i<refs.length-1;i++)assert.equal(inspectEdition(refs[i]).supersededBy,refs[i+1]);
+   assert.equal(inspectEdition(refs[1],null,{directory:true}).correction.pendingQuestions.length,1);
+  }
+ }finally{
+  process.env.YANXU_LIBRARY_DIR=originLibrary;
+  tools=previousTools;project=previousProject;
+  await new Promise(resolve=>host.close(resolve));store.close();
+ }
 }
 async function checkPartialCorrection(sourceProject) {
  const id='partial-paper';
@@ -500,6 +589,7 @@ async function checkPartialCorrection(sourceProject) {
    const cliEdition=inspectEdition(again,null,{directory:true});
    assert.equal(cliEdition.questionUnits[1].interpretation,'独立主管核准');
    assert.match(cliEdition.article.coverage,/2\/3/);
+   await checkPortableCorrections({id:'original-source',goal:'逐项确认',papers:[source],cp:flow.snapshot()},project,[ref,interim,latest,again],cliEdition);
    // The summary may agree while two independent registrations disagree on conditions.
    const rival=flow.snapshot(),rivalNode=rival.database.knowledge[0];
    rival.runId='independent-conditions';
@@ -514,6 +604,42 @@ async function checkPartialCorrection(sourceProject) {
    assert.equal(matchingEditions([source],{[id]:again})[0].node.questionUnits[1].conditions,affected.conditions);
   }finally{await new Promise(resolve=>mock.close(resolve));}
  }finally{project=sourceProject;tools=connect();}
+}
+async function checkReadingCitations(){
+ const {requestReceipt,readingContract}=await import('../app/opencode/reading-receipt.mjs');
+ const passages=Array.from({length:50},(_,i)=>'passage_'+String(i+1).padStart(3,'0'));
+ for(const keys of [passages,['abstract_paraphrase']]){
+  const input={id:'paper-sample',title:'合成读本',claim:'材料报告的结果',limit:'限本次覆盖',coverage:'合成供读范围',
+   evidence:keys.map(key=>({key,text:'仅限首次供读的内容'})),sourceComparisons:[{key:'passage_999'}]};
+  const contract=readingContract(roles.director.closeRead,input);
+  assert.deepEqual(contract.expect.evidenceKeys,keys);
+  assert.equal(contract.expect.bodyExample,keys.slice(0,2).map(key=>'[['+key+']]').join(''));
+  const reply={...sampleKnowledge(input),id:input.id,claim:input.claim,limit:input.limit};
+  const valid=keys.map(key=>'[['+key+']]').join('');
+  const markers=['[[paper-sample]]','[[...]]'];
+  const invalid=keys.length===1?markers[0]:valid+markers.join('');
+  const withBody=body=>({...reply,article:{...reply.article,body}});
+  const send=body=>({answer:JSON.stringify(withBody(body)),tokens:{}});
+  let attempts=0;
+  const result=await requestReceipt(async instruction=>{
+   if(++attempts===1)return send(invalid);
+   const repair=JSON.parse(instruction);
+   assert.deepEqual(repair.invalidMarkers,keys.length===1?[markers[0]]:markers);
+   assert.deepEqual(repair.expected,contract.expect);
+   assert(!instruction.includes('仅限首次供读的内容')&&!instruction.includes('passage_999'));
+   return send(valid);
+  },'首轮',contract);
+  assert.equal(attempts,2);
+  assert.equal(result.data.article.body,valid);
+  assert.throws(()=>contract.check(withBody('无引用')),/正文缺少双括号引用/);
+  for(const extra of ['[[passage_999]]','[[]]','[[passage_001,passage_002]]'])
+   assert.throws(()=>contract.check(withBody(valid+extra)),/无效引用标记/);
+  assert.throws(()=>contract.check({...withBody(valid),units:[{...reply.units[0],refs:[input.id]}]}),/有效原文引用/);
+  attempts=0;
+  await assert.rejects(requestReceipt(async()=>send(++attempts===1?markers[0]:valid+markers.join('')),'首轮',contract),
+   error=>/论文精读回单未通过.*2 个无效引用标记/.test(error.message)&&!error.message.includes('[['));
+  assert.equal(attempts,2);
+ }
 }
 async function checkNumericReading(){
  const source='基线 100 ms、候选 150 ms、越低越好';
@@ -712,7 +838,7 @@ async function checkTargetedReading(){
  assert.equal(project.cp.readingRuns?.length||0,0);
  const pdf={...paper,id:'long',title:'80 页测试 PDF',original:undefined,
   abstract:Array.from({length:80},(_,index)=>'# PDF 第 '+(index+1)+' 页\n'+(index===6?
-   '方法 | 基线(ms) | 实验(ms)\n固定条件 | 208 | 173\n'+'第七页正文 '.repeat(1600):'无关材料 '.repeat(300))).join('\n')};
+   '方法 | 基线(ms) | 实验(ms)\n固定条件 | 208 | 173\n'+'第七页正文 '.repeat(1600):'无关材料 '.repeat(index>=3&&index<6?600:300))).join('\n')};
  project={id:'table',goal:'请核实第七页表中的计时',papers:[pdf],cp:empty()};
  const signal=new AbortController().signal;
  const activity=createRunActivity({signal,question:project.goal});
@@ -735,11 +861,264 @@ async function checkTargetedReading(){
  assert.equal((await call('read_evidence',{refs:[ref]}))[0].data.body,page.evidence[0].body);
  const named=await call('read_paper',{key:pdf.id,scopes:[ref.split('/').at(-1)]});
  assert.deepEqual(named.evidence,[page.evidence[0]]);
+ const range=await call('read_paper',{key:pdf.id,pages:[4,5,6]});
+ assert.equal(range.nextOffset,6);
+ assert.deepEqual(range.nextArguments,{key:pdf.id,pages:[4,5,6],offset:6});
+ await assert.rejects(call('read_paper',{key:pdf.id,offset:6}),/pages.*scopes.*nextArguments/);
+ const next=await call('read_paper',range.nextArguments);
+ assert(next.evidence.every(e=>/^PDF 第 [456] 页$/.test(e.heading)));
+ assert(!next.evidence.some(e=>range.evidence.some(old=>old.ref===e.ref)));
+ assert.equal(tools.batchRequested,false);
  const cursor=activity.events.at(-1).id;
  await assert.rejects(call('read_paper',{key:pdf.id,pages:[81]}),/找不到 PDF 第 81 页/);
  assert.equal(activity.events.at(-1).stage,'tool_failed');
  assert(!activity.events.some(e=>e.id>cursor&&e.stage==='paper_result'));
  await assert.rejects(call('read_paper',{key:pdf.id,scopes:['passage_999']}),/没有这个原文分段/);
+}
+async function checkAutomaticRegistration(){
+ const previous=project,previousFetch=globalThis.fetch,previousLibrary=process.env.YANXU_LIBRARY_DIR;
+ process.env.YANXU_LIBRARY_DIR=join(home,'auto-library');
+ const candidate=id=>({id,title:'Public study '+id,url:'https://openreview.net/forum?id='+id,
+  source:'OpenAlex',pdf:'https://openreview.net/pdf?id='+id,abstract:'Index.'});
+ const old={key:paper.id,title:paper.title,status:'pending',error:'既有项目材料暂缓登记'};
+ const samples=['auto-public','auto-project','auto-paused','auto-mixed','auto-abstract'];
+ let downloads=0,readings=0,registrations=0;
+ globalThis.fetch=async (url,...rest)=>{
+  if(String(url).startsWith('http://127.0.0.1:'))return previousFetch(url,...rest);
+  downloads++;
+  const id=new URL(url).searchParams.get('id');
+  if(id==='auto-abstract')return new Response(null,{status:404});
+  return new Response(calibrationPdf(['First datum',id==='auto-mixed'?'':'Second datum']));
+ };
+ async function reviewer({task,input}){
+  if(task===roles.director.closeRead){
+   readings++;
+   const row={...input,claim:'合成论文中的观测',limit:'只限文中记录'};
+   return {data:{id:row.id,claim:row.claim,limit:row.limit,...sampleKnowledge(row)},model:'test',usage:{}};
+  }
+  assert.equal(task,roles.knowledge.catalogHandoff);
+  assert.equal(input.notes[0].id,'auto-public');
+  assert.equal(input.notes[0].evidence,undefined);
+  if(++registrations===1)throw Error('模拟知识主管暂不可用');
+  return {data:{entries:[{id:'auto-public',kind:'实验',tags:['合成观测']}]},model:'test',usage:{}};
+ }
+ try{
+  project={id:'auto-project',goal:'解释记录',papers:[paper],
+   cp:{...empty(),paperCandidates:samples.map(candidate),paperQueue:[structuredClone(old)]}};
+  const key=samples[0];
+  let active=true;
+  const foreground=()=>projectTools({project,home,invoke:reviewer,save(){},note(){},question:project.goal,
+   activePaperRequest:id=>active&&(id===key||id===paper.id),signal:new AbortController().signal});
+  tools=foreground();
+  await assert.rejects(call('read_paper',{key,offset:6}),/pages.*scopes/);
+  await assert.rejects(call('read_paper',{key,offset:0}),/pages.*scopes/);
+  // Repeated foreground requests must not download, invoke a model or issue a citation.
+  const before=structuredClone(project.cp);
+  for(const id of [key,paper.id])for(const name of ['read_paper','import_paper']){
+   const status=await call(name,{key:id});
+   assert.equal(status.status,'in_progress');assert.equal(status.id,id);
+   assert.match(status.next,/overview.*pages.*scopes.*read_evidence/);
+   assert(!status.evidence&&!status.evidenceRef&&!status.registration);
+  }
+  assert.deepEqual(project.cp,before);assert.equal(tools.supplied.size,0);
+  assert.deepEqual([downloads,readings,registrations],[0,0,0]);
+  const overview=await call('read_paper',{key,view:'overview'});
+  assert(tools.supplied.has(overview.evidenceRef));
+  assert.equal((await call('read_evidence',{refs:[overview.evidenceRef]}))[0].data.body,overview.abstract);
+  const passage=await call('read_paper',{key:paper.id,scopes:['passage_001']});
+  assert.match(passage.evidence[0].body,/方法和作者主张/);
+  const page=await call('read_paper',{key,pages:[1]});
+  assert.match(page.evidence[0].body,/First datum/);
+  assert.equal(tools.batchRequested,false);
+  active=false;
+  const read=await call('read_paper',{key});
+  assert.equal(read.registration.status,'queued');
+  active=true;
+  assert.deepEqual(await call('read_paper',{key}),read);
+  assert.equal((await call('import_paper',{key})).status,'in_progress');
+  assert.deepEqual([downloads,readings,registrations],[1,1,0]);
+  assert.equal(tools.batchRequested,true);
+  assert.equal(project.cp.paperQueue.length,2);
+  const request=tools.batchRequest;
+  assert.deepEqual(request.draftRuns,[project.cp.pendingReadings[0].cp.runId]);
+  const [failed]=await tools.runBatch();
+  assert.equal(failed.status,'pending');assert.match(failed.error,/模拟知识主管/);
+  assert.equal(project.cp.pendingReadings.length,1);assert.deepEqual(project.cp.paperQueue[0],old);
+  project=structuredClone(project);tools=connect(undefined,false,reviewer);
+  const retry=await call('read_paper',{key});
+  assert.equal(retry.registration.status,'pending');assert.match(retry.registration.error,/模拟知识主管/);
+  assert.equal(tools.batchRequested,false);
+  project.papers.push({...paper,id:key});
+  const [changed]=await tools.runBatch(request);
+  assert.match(changed.error,/公开读本已变更/);assert.equal(registrations,1);
+  project.papers.pop();
+  const [done]=await tools.runBatch(request);
+  assert.equal(done.status,'full');
+  assert.equal(project.cp.pendingReadings.length,0);
+  assert.equal(project.cp.readingRuns.length,1);
+  assert.equal(project.cp.readingRuns[0].runId,read.registration.runId);
+  assert.deepEqual(project.cp.paperQueue[0],old);
+  tools=foreground();
+  const accepted=await call('import_paper',{key});
+  assert.equal(accepted[0].id,key);assert(accepted[0].scopes.length);
+  assert.equal((await call('lookup',{query:candidate(key).title})).papers.length,1);
+  assert((await call('read_paper',{key})).edition);
+  assert.match((await call('read_evidence',{refs:[read.evidence[0].ref]}))[0].data.body,/First datum/);
+  assert.deepEqual([downloads,readings,registrations],[1,1,2]);
+  await call('read_paper',{key:'auto-project',archive:'project'});
+  await call('read_paper',{key:'auto-project'});
+  project.cp.researchDirection={mode:'paused'};
+  await call('read_paper',{key:'auto-paused'});
+  delete project.cp.researchDirection;
+  await call('read_paper',{key:'auto-mixed'});
+  await call('read_paper',{key:'auto-abstract'});
+  assert.equal(project.cp.pendingReadings.length,4);
+  assert.equal(tools.batchRequested,false);
+  assert.equal(project.cp.paperQueue.length,2);
+  assert.equal(registrations,2);
+  await checkDraftIdentity(candidate);
+ }finally{process.env.YANXU_LIBRARY_DIR=previousLibrary;globalThis.fetch=previousFetch;project=previous;tools=connect();}
+}
+async function checkDraftIdentity(candidate){
+ const library=process.env.YANXU_LIBRARY_DIR,dir=await mkdtemp(join(home,'draft-store-'));
+ let store=openProjectStore(dir),moved;
+ const key='independent-paper';
+ const create=id=>({id,goal:'核对论文原文',papers:[],cp:{...empty(),paperCandidates:[candidate(key)]}});
+ const events=[];
+ function open(p,save=()=>store.save(p)){
+  project=p;
+  tools=connect(save,false,async({task,input})=>{
+   events.push([p.id,task]);
+   if(task===roles.director.closeRead){
+    const row={...input,claim:p.id+' 的判断',limit:'只限文中记录'};
+    return {data:{id:row.id,claim:row.claim,limit:row.limit,...sampleKnowledge(row)},model:'test',usage:{}};
+   }
+   if(task===roles.director.read){
+    const source=input.materials[0];
+    return {model:'test',usage:{},data:{notes:[],select:[source.id],synthesis:source.registeredNote.claim}};
+   }
+   assert.equal(task,roles.knowledge.catalogHandoff);
+   return {data:{entries:[{id:input.notes[0].id,kind:'实验',tags:['合成观测']}]},model:'test',usage:{}};
+  },dir);
+  return tools;
+ }
+ async function verifyRef(p,ref){
+  open(p,()=>{});
+  const [range]=await call('read_evidence',{refs:[ref]});
+  assert.match(range.data.body,/First datum/);
+  await call('record_direction',{direction:'核对论文原文',mode:'discuss',
+    requirements:[{kind:'literature',text:'核对论文原文',minimumPapers:1}]});
+  const review=await call('review_direction_requirement',{revision:1,item:1,refs:[ref],status:'supported',finding:'核对论文原文'});
+  assert.equal(review.status,'supported');
+ }
+ try{
+  const a=create('reading-a'),b=create('reading-b'),first=open(a);
+  const original=await call('read_paper',{key});
+  open(b);
+  const second=await call('read_paper',{key}),ref=second.evidence[0].ref,request=tools.batchRequest;
+  b.cp.discussionLog=[{id:'Q1',question:'核对原文',cited:[ref]}];store.save(b);
+  await verifyRef(store.get(b.id),ref);
+  const c=create('reading-c');
+  open(c);
+  const third=await call('read_paper',{key}),thirdRequest=tools.batchRequest;
+  await first.runBatch();
+  open(store.get(b.id));
+  assert.equal((await call('read_paper',{key})).note.claim,second.note.claim);
+  const [done]=await tools.runBatch(request);
+  const saved=store.get(b.id);
+  assert.equal(done.status,'full');
+  assert.equal(done.draftRunId,second.registration.runId);
+  assert.deepEqual(saved.cp.readingRuns.map(r=>[r.runId,r.database.knowledge[0].claim]),[[done.draftRunId,second.note.claim]]);
+  assert.deepEqual(events.filter(([id])=>id===b.id).map(([,task])=>task),[roles.director.closeRead,roles.knowledge.catalogHandoff]);
+  const editions=searchLibrary(candidate(key).title).map(e=>inspectEdition(e.ref));
+  assert.equal(editions.length,2);
+  const firstEdition=editions.find(e=>e.origin.run===original.registration.runId);
+  assert.equal(firstEdition.claim,original.note.claim);
+  const edition=editions.find(e=>e.origin.run===done.draftRunId);
+  assert.equal(edition.claim,second.note.claim);
+  const uses=workbenchLibrary({ref:edition.ref,store,home:dir}).uses;
+  assert.deepEqual(uses.map(u=>[u.id,u.turns[0].question]),[[b.id,'核对原文']]);
+  await verifyRef(store.get(b.id),ref);
+
+  // Explicitly importing A in C must preserve C's pending reading and citations.
+  open(store.get(c.id));
+  await call('import_paper',{key:firstEdition.ref});
+  assert.equal(project.cp.paperQueue[0].status,'pending');
+  assert.equal(project.cp.pendingReadings[0].cp.runId,third.registration.runId);
+  assert.equal((await tools.runBatch(thirdRequest))[0].status,'full');
+  assert.deepEqual(project.cp.readingRuns.map(r=>r.database.knowledge[0].claim),[original.note.claim,third.note.claim]);
+  await verifyRef(store.get(c.id),third.evidence[0].ref);
+
+  // A legacy row marked complete against a different reading must reopen as pending.
+  const stale={...structuredClone(saved),id:'stale-reading',serial:0};
+  stale.cp.readingRuns=a.cp.readingRuns;
+  store.save(stale);store.close();store=openProjectStore(dir);
+  open(store.get(stale.id));
+  assert.equal(project.cp.paperQueue[0].status,'pending');
+  assert.match(verifiedPaperProgress(project,project.cp.paperQueue),/尚待登记 1 篇/);
+  assert.equal((await tools.runBatch(request))[0].status,'pending');
+
+  const recovered=await mkdtemp(join(home,'restored-draft-'));
+  const bytes=await backup(dir,includeReaderArticles(saved));
+  process.env.YANXU_LIBRARY_DIR=join(recovered,'library');
+  moved=openProjectStore(recovered);
+  const id='restored',copy=await unpack(recovered,bytes,p=>moved.validate({...p,id}));
+  moved.persistProject({id,goal:copy.goal,papers:copy.papers,cp:forkResearch(copy.cp,id)},undefined,undefined,copy.readingHistory);
+  await verifyRef(moved.get(id),ref);
+  assert.equal(inspectEdition(edition.ref).claim,second.note.claim);
+  process.env.YANXU_LIBRARY_DIR=library;
+
+  const twins=create('same-title');
+  twins.cp.paperCandidates=['same-one','same-two'].map(id=>({...candidate(id),title:'Same title'}));
+  const older={title:'先前尚未办理',status:'pending'};
+  twins.cp.paperQueue=[older];
+  open(twins);
+  await call('queue_papers',{titles:['Same title']});
+  assert.deepEqual(tools.batchRequest,{requestIds:['title:Same title']});
+  const [ambiguous]=await tools.runBatch();
+  assert.match(ambiguous.error,/同名/);
+  open(twins);
+  const selected=await call('read_paper',{key:'same-one'});
+  await tools.runBatch();
+  assert.equal(twins.cp.paperQueue.length,3);
+  const before=structuredClone(paperState(twins)),late=structuredClone(before);
+  late.paperQueue[1].error='旧批次稍后返回';
+  for(let i=0;i<2;i++){
+   const serial=twins.serial;
+   open(twins);
+   await call('queue_papers',{keys:['same-one']});
+   assert.deepEqual(tools.batchRequest,{requestIds:['paper:same-one']});
+   const [row]=await tools.runBatch();
+   assert.equal(row.draftRunId,selected.registration.runId);assert.equal(row.status,'full');
+   applyPaperChanges(twins,before,late);
+   assert.deepEqual(twins.cp.paperQueue,[older,row]);
+   assert.equal(twins.cp.readingRuns.length,1);
+   if(i)assert.equal(twins.serial,serial);
+  }
+
+  const retry=create('retry-draft');
+  retry.cp.paperCandidates=[candidate('recoverable')];
+  open(retry,()=>{
+   if(retry.cp.paperQueue?.[0]?.draftRunId)throw Error('模拟批次写入中断');
+   store.save(retry);
+  });
+  await assert.rejects(call('read_paper',{key:'recoverable'}),/模拟批次写入中断/);
+  const reloaded=store.get(retry.id),runId=reloaded.cp.pendingReadings[0].cp.runId;
+  assert.equal(reloaded.cp.paperQueue,undefined);
+  open(reloaded);
+  const resumed=await call('read_paper',{key:'recoverable'});
+  assert.deepEqual(resumed.registration,{status:'queued',runId});
+  assert.deepEqual(tools.batchRequest,{draftRuns:[runId]});
+  assert.equal((await tools.runBatch())[0].status,'full');
+  assert.deepEqual(events.filter(([id])=>id===retry.id).map(([,task])=>task),[roles.director.closeRead,roles.knowledge.catalogHandoff]);
+  const restricted=create('private-reading');
+  restricted.cp.paperCandidates=[candidate('project-only')];
+  open(restricted);
+  await call('read_paper',{key:'project-only',archive:'project'});
+  open(store.get(restricted.id));
+  assert.equal((await call('read_paper',{key:'project-only'})).registration,undefined);
+  assert.equal(tools.batchRequested,false);
+ }finally{moved?.close();store.close();process.env.YANXU_LIBRARY_DIR=library;}
 }
 async function checkOverview(){
  const sourceProject=project,previousFetch=globalThis.fetch;
@@ -863,6 +1242,7 @@ async function checkDetachedReading(){
     assert(tools.supplied.has(ref));
    }else if(outcome==='draft'){
     assert.equal(state.receipts[0].mode,'draft');
+    assert.equal(state.receipts[0].draftRunId,project.cp.paperQueue[0].draftRunId);
     assert(state.receipts[0].refs.length);
     assert.equal((await call('read_paper',{key:source.id})).note.claim,'两页记录两个观测');
    }else assert.deepEqual(state.receipts,[]);
@@ -977,7 +1357,7 @@ async function checkInterruptedPdf(){
  }finally{globalThis.fetch=previousFetch;project=savedProject;tools=connect();}
 }
 try{
- await checkOverview();await checkDetachedReading();await checkOverlappingReadReceipts();await checkInterruptedPdf();await checkToolContract();await checkArchivedRows();await checkPendingAttempts();
+ await checkOverview();await checkAutomaticRegistration();await checkDetachedReading();await checkOverlappingReadReceipts();await checkInterruptedPdf();await checkToolContract();await checkArchivedRows();await checkPendingAttempts();
  const director=await loadRolePolicy('director',true),knowledge=await loadRolePolicy('knowledge');
  assert.equal(director.receipt.readingGuideSha256,knowledge.receipt.readingGuideSha256);
  project.cp.paperQueue=[{key:paper.id,title:paper.title,status:'pending'}];
@@ -1114,6 +1494,7 @@ try{
  await assert.rejects(call('read_paper',{key}),/独立登记/);
  assert.equal((await call('read_paper',{key:latest})).note.claim,current.note.claim);
  await checkTargetedReading();await checkFixedPdfReferences();
+ await checkReadingCitations();
  await checkNumericReading();
  await checkScanHandoff();
  console.log('通过 · 勘误版一致、历史回查、登记前原段和长 PDF 定向取证。');

@@ -1,0 +1,39 @@
+body.home-mode :is(#conversation,#evidence,#export,#backupScope,#sideWidgets){display:none!important}
+#projectHome{min-height:0;flex:1;overflow:auto;scrollbar-gutter:stable both-edges}
+#projectHome:focus{outline:none}
+.home-content{max-width:740px;margin:clamp(30px,7vh,86px) auto 72px;padding:0 32px}
+.home-head,.home-back,.home-add,.home-search,.home-row{display:flex;align-items:center}
+.home-head{gap:16px;justify-content:space-between;margin-bottom:22px}
+.home-head h1{font-size:clamp(23px,2.1vw,29px);font-weight:600;line-height:1.35;letter-spacing:-.035em;overflow-wrap:anywhere}
+.home-back{margin:0 0 16px -6px;color:var(--muted);gap:4px;font-size:13px;padding:4px}
+.home-back .icon{transform:rotate(90deg);width:14px}
+.home-add{background:var(--ink);color:var(--paper);font-size:13px;font-weight:520;padding:7px 13px 7px 10px;border-radius:10px;gap:5px;flex-shrink:0}
+.home-add:not(:disabled):hover{background:var(--ink);opacity:.83}
+.home-add:disabled{opacity:.45}
+.home-add .icon{width:16px}
+.home-search{gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;color:var(--muted)}
+.home-search:focus-within{border-color:var(--focus)}
+.home-search input{border:none;background:none;padding:0;outline:none;min-width:0;flex:1;color:var(--ink);font-size:14px;line-height:1.6}
+.home-search input::placeholder{color:var(--muted)}
+.home-block{margin-top:30px}
+.home-block h2{font-size:13px;color:var(--muted);font-weight:500;margin:0 0 7px 1px}
+.home-row{padding:13px 10px;width:calc(100% + 20px);margin-inline:-10px;gap:12px;text-align:left;font-size:14px}
+.home-row+.home-row{position:relative}
+.home-row+.home-row::before{content:'';position:absolute;inset:0 10px auto;height:1px;background:var(--line)}
+.home-row:hover::before,.home-row:hover+.home-row::before{visibility:hidden}
+.home-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.home-row .icon,.home-detail{color:var(--muted)}
+.home-detail{font-size:12px;max-width:31%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.home-row .icon:not(:first-child){width:14px}
+.home-row .icon:last-child{transform:rotate(-90deg)}
+.home-empty{color:var(--muted);margin:36px 0 8px;font-size:14px}
+.home-start{color:var(--accent);padding:5px 0;font-size:14px}
+@media(max-width:760px){
+ .home-content{margin-top:24px;padding:0 21px}
+ .home-row{gap:8px}
+ .home-search input{font-size:16px}
+ .home-add{padding-block:9px}
+ #projectHome{scrollbar-gutter:auto}
+}
+
+#homeStatus{font-size:13px;color:var(--muted);overflow-wrap:anywhere;margin:14px 0}

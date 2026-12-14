@@ -2194,6 +2194,10 @@
           "cp": {
             "$ref": "#/components/schemas/Checkpoint"
           },
+          "continueFrom": {
+            "$ref": "#/components/schemas/Id",
+            "description": "首次保存空白会话时，从原会话提取固定的讨论摘录和当前判断。独立核对授权。"
+          },
           "sidebarGroupId": {
             "anyOf": [
               {
@@ -2283,7 +2287,7 @@
             ]
           },
           "paperBatch": {
-            "type": "object"
+            "$ref": "#/components/schemas/PaperBatch"
           },
           "environmentOrders": {
             "type": "array",
@@ -2569,10 +2573,16 @@
             "type": "boolean",
             "description": "仅用于本次 talk。允许本机进程限时保留本轮模型连接，供已获准的实验尝试返回时解读。默认关闭。"
           },
+          "documents": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "仅用于 talk。随问题追加本轮首次选择的文本或 PDF 材料，每项 id 必须出现在 attachments。PDF 原件先通过 /api/pdf 保存。旧文档只传附件引用。",
+            "items": {"$ref": "#/components/schemas/Paper"}
+          },
           "attachments": {
             "type": "array",
             "maxItems": 12,
-            "description": "仅用于 talk。文档预先保存到项目，图片随本次提问提交。",
+            "description": "仅用于 talk。文档引用已有材料或本轮 documents 中的材料，图片随本次提问提交。",
             "items": {
               "oneOf": [
                 {
@@ -2739,9 +2749,37 @@
           }
         }
       },
+      "PaperBatch": {
+        "type": "object",
+        "description": "当前精读批次。登记数量取自项目的逐篇回执，waiting 只在运行时提供。",
+        "properties": {
+          "state": { "type": "string", "enum": ["running", "finished", "failed", "interrupted"] },
+          "operation": { "type": "string" },
+          "requestIds": { "type": "array", "items": { "type": "string" } },
+          "activeId": { "type": "string" },
+          "step": { "type": "string" },
+          "stage": { "type": "string" },
+          "updatedAt": { "type": "string" },
+          "stopRequested": { "type": "boolean" },
+          "failedDraftRuns": { "type": "array", "items": { "type": "string" } },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "operation": { "type": "string" },
+                "requestIds": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          }
+        }
+      },
       "Status": {
         "type": "object",
         "properties": {
+          "paperBatch": {
+            "$ref": "#/components/schemas/PaperBatch"
+          },
           "serial": {
             "$ref": "#/components/schemas/Serial"
           },
@@ -4198,6 +4236,46 @@
             "description": "作业详情和指定尝试的回执按需提供的已交付文件清单。",
             "items": {
               "$ref": "#/components/schemas/JobMaterial"
+            }
+          },
+          "draftAttempts": {
+            "type": "array",
+            "description": "For a retried shared job, identifies the attempt approved for each draft. Null attempt means the binding is unknown. Status and receiptRef become available on completion.",
+            "items": {
+              "type": "object",
+              "required": [
+                "draftRef",
+                "attempt",
+                "status",
+                "receiptRef"
+              ],
+              "properties": {
+                "draftRef": {
+                  "type": "string"
+                },
+                "attempt": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "status": {
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "stopped",
+                    "interrupted",
+                    null
+                  ]
+                },
+                "receiptRef": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
             }
           }
         }

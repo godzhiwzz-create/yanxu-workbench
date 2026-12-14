@@ -1,4 +1,5 @@
 import {readResearchDetail} from '../workflow/discuss.mjs';
+import {matchesIndexAbstract} from './evidence-cache.mjs';
 import {hostJobEvidence} from './workbench-jobs.mjs';
 import {activeTaskOrigin,executionTask} from './execution-task.mjs';
 import {registeredInProject} from './paper-queue.mjs';
@@ -15,7 +16,7 @@ export function verifiedPaperProgress(project,rows){
   const registered=[];
   for(const row of rows){
     const paper=project.papers.find(p=>p.id===row.key);
-    if(registeredInProject(project,paper))registered.push(paper);
+    if(registeredInProject(project,paper,row.draftRunId))registered.push(paper);
   }
   const full=registered.filter(p=>p.original).length;
   return ['本批论文的答复引用待核。','按知识库登记回执，'+full+' 篇已有原件，'+(registered.length-full)+' 篇已有摘要。尚待登记 '+(rows.length-registered.length)+' 篇。',
@@ -23,7 +24,7 @@ export function verifiedPaperProgress(project,rows){
 }
 
 // The rejected prose is deliberately not an input. Only persisted facts from this operation enter the answer.
-export function verifiedProgress({project,op,hostJobs,supplied,before}) {
+export function verifiedProgress({project,op,hostJobs,supplied,before,paperCount=0}) {
   const lines=[],refs=new Set(),archived={};
   const decisions=hostJobs?.decisionsForOperation(project.id,op)||[];
   const attempts=new Map();
@@ -60,12 +61,21 @@ export function verifiedProgress({project,op,hostJobs,supplied,before}) {
     if(coveredEnvironments.has(o.id)||before.get(o.id)===JSON.stringify([o.status,o.hostJobId,o.attempt,o.fingerprint]))continue;
     lines.push('环境单 '+o.id+' · '+(envNames[o.status]||o.status)+'。');
   }
+  const sources=[];
   for(const ref of supplied){
     if(refs.size>=12)break;
     if(refs.has(ref)||ref.startsWith('X:delegation/'))continue;
-    try{readResearchDetail(project.cp,ref);}catch{continue;}
+    try{
+      const detail=readResearchDetail(project.cp,ref);
+      if(ref.startsWith('X:read/index-')&&!matchesIndexAbstract(ref,detail))continue;
+    }catch{continue;}
     refs.add(ref);
-    lines.push('已回读的材料 ['+ref+']');
+    sources.push('['+ref+']');
   }
-  return {answer:['本轮答复的引用未通过核验，科研结论待核。',lines.length?'已保存的进展\n\n'+lines.map(s=>'- '+s).join('\n'):'本轮还没有能随答复交付的已核实材料。','可沿原项目的工单和证据接续。'].join('\n\n'),cited:[...refs],archived};
+  return {answer:[
+    paperCount?'已把 '+paperCount+' 篇论文列入精读清单。':'',
+    '这次回答的引用还没核实，暂时无法给出可靠结论。',
+    lines.length?lines.map(s=>'- '+s).join('\n'):'',
+    sources.length?'已核对的材料 '+sources.join(' '):''
+  ].filter(Boolean).join('\n\n'),cited:[...refs],archived};
 }

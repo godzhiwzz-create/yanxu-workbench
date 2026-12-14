@@ -65,6 +65,8 @@ export function allowsResultDelivery(turn){
 export function needsResultReading(turn,item,evidence={}){
  if(!turn?.finishedAt)return false;
  if(turn.outcome==='partial')return true;
+ // The initial answer can cite an earlier measurement while promising a separate review of this mandate.
+ if(turn.followUp==='return_result'&&turn.dispatchRef&&turn.dispatchRef===item.draftRef)return true;
  // An attempt may finish between composing "still running" and saving that answer.
  // A citation to this receipt or its verified files is evidence of delivery. Timestamps alone are not.
  if(!Array.isArray(turn.cited))return item.finishedAt>turn.finishedAt;
@@ -85,7 +87,9 @@ export function interruptedDecisionTurn(cp,{operation,question,answer,hostDecisi
   (item.decidedInTurn===next||!item.decidedInTurn&&pendingTurn?.id===next));
  const reserved=pendingTurn?.id===next&&pendingTurn.question===question;
  const reviewed=cp.requirementReviews?.some(item=>item.operation===operation&&item.sourceTurn===next);
- if((record||direction||handoff)?.sourceTurn!==next&&!jobs.length&&!reviewed&&!(recover&&reserved))return null;
+ const note=cp.archivedEvidence?.[cp.researchNotes?.at(-1)]?.origin;
+ const hasNote=note?.operation===operation&&note.turn===next;
+ if((record||direction||handoff)?.sourceTurn!==next&&!jobs.length&&!reviewed&&!hasNote&&!(recover&&reserved))return null;
  return {actor:'researcher',operation,question,answer,outcome:'interrupted',
   ...(jobs.length?{hostJobActions:jobs.map(({id,attempt,action,sourceTurn})=>({id,attempt,action,sourceTurn}))}:{}),planRef:record?.planRef??currentPlanRef(cp),
   ...(record?{dispatchDecision:record,dispatchScope:record.scope}:{}),cited:[],supplied:[]};

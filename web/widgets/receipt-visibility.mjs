@@ -1,3 +1,4 @@
+import {receiptDeliveryKey} from './job-replies.mjs';
 // Browser visibility is local delivery telemetry. Only the original turn's visible
 // receipt can acknowledge that attempt. A second window may race the first safely.
 export function observeReceiptVisibility(acknowledge,onConfirmed,doc=document){
@@ -20,27 +21,32 @@ export function observeReceiptVisibility(acknowledge,onConfirmed,doc=document){
    if(doc.visibilityState!=='visible')return;
    for(const article of visible){
     const item=records.get(article);
-    if(!item||!article.isConnected||pending.has(item.receiptRef)||acknowledged.has(item.receiptRef))continue;
+    if(!item||!article.isConnected||pending.has(receiptDeliveryKey(item))||acknowledged.has(receiptDeliveryKey(item)))continue;
+    if(article.closest('details:not([open])'))continue;
+    const dialog=doc.querySelector?.('dialog[open]');
+    if(dialog&&!dialog.contains(article))continue;
     const box=article.getBoundingClientRect();
     if(Math.min(view.innerWidth,box.right)<=Math.max(0,box.left)||Math.min(view.innerHeight,box.bottom)<=Math.max(0,box.top))continue;
-    pending.add(item.receiptRef);
+    pending.add(receiptDeliveryKey(item));
     Promise.resolve().then(()=>acknowledge(item)).then(({firstVisibleAt})=>{
-     acknowledged.set(item.receiptRef,firstVisibleAt);onConfirmed(item,firstVisibleAt);
+     acknowledged.set(receiptDeliveryKey(item),firstVisibleAt);onConfirmed(item,firstVisibleAt);
     }).catch(()=>{
      // Leave failed acknowledgements retryable without polling hidden tabs.
      if(!retryTimer)retryTimer=view.setTimeout(()=>{retryTimer=undefined;schedule();},10000);
-    }).finally(()=>pending.delete(item.receiptRef));
+    }).finally(()=>pending.delete(receiptDeliveryKey(item)));
    }
   });
  }
  doc.addEventListener('visibilitychange',schedule);
+ // A modal changes visibility without changing the receipt's intersection.
+ doc.addEventListener('close',schedule,true);
  return (container,projectId,receipts)=>{
-  const byRef=new Map(receipts.filter(r=>r.projectId===projectId&&r.operation).map(r=>[r.receiptRef,r]));
+  const byRef=new Map(receipts.filter(r=>r.projectId===projectId&&r.operation).map(r=>[receiptDeliveryKey(r),r]));
   const next=new Set();
   for(const article of container.querySelectorAll('[data-receipt-ref]')){
-   const item=byRef.get(article.dataset.receiptRef);
-   if(!item?.timing?.queuedAt||item.timing.firstVisibleAt||article.parentElement?.dataset.operation!==item.operation)continue;
-   if(acknowledged.has(item.receiptRef)){onConfirmed(item,acknowledged.get(item.receiptRef));continue;}
+   const item=byRef.get(article.dataset.deliveryKey);
+   if(!item?.timing?.queuedAt||item.timing.firstVisibleAt||article.closest('.job-replies')?.dataset.operation!==item.operation)continue;
+   if(acknowledged.has(receiptDeliveryKey(item))){onConfirmed(item,acknowledged.get(receiptDeliveryKey(item)));continue;}
    next.add(article);
    if(!records.has(article))observer.observe(article);
    records.set(article,item);

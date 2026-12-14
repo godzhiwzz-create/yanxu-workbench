@@ -57,11 +57,17 @@ async function invoke({input}){
  return {data,model:'本地模拟 / 自有研究验收',usage:{}};
 }
 let sample=0;
-const inspectHardware=async()=>({cpuModel:'测试 CPU',sample:++sample});
+// An older probe can report very few free pages. Keep the protocol and allow the verified CPU trial.
+const inspectHardware=async()=>({cpuModel:'测试 CPU',sample:++sample,platform:'darwin',totalMemoryBytes:32*2**30,freeMemoryBytes:1024});
 const checkResourceInputs=async args=>{
  const {input}=args;
  if(input.protocol&&input.goal||input.objective)assert.equal(input.localHardware.cpuModel,'测试 CPU');
  if(input.localFacts)assert.equal(input.localFacts.localHardware.sample,sample);
+ for(const device of [input.localHardware,input.previousPlan?.localHardware,input.localFacts?.localHardware,input.preRegistered?.localHardware].filter(Boolean)){
+  assert.equal(device.availableMemoryBytes,null);assert.equal(device.totalMemoryGiB,32);
+  assert.equal(device.memoryPressure,null);assert.match(device.memorySummary,/瞬时空闲 <0\.01 GiB/);
+  assert(device.freeMemoryGiB>0&&device.freeMemoryGiB<0.01);
+ }
  return invoke(args);
 };
 let flow=createWorkflow({experiment:null,invoke:checkResourceInputs,inspectHardware});
@@ -87,6 +93,8 @@ for(let n=1;n<=3;n++){
  await flow.step({approve:true});await move('execute');
  const frozen=flow.snapshot();
  assert(frozen.outputs.plan.localHardware.sample<frozen.audit.findLast(c=>c.task==='preflight').localFacts.localHardware.sample);
+ assert.equal(readBoardDetail(frozen,'localFacts/batch/'+n).data.localHardware.availableMemoryBytes,null);
+ assert.equal(projectBoard(frozen).plans.at(-1).localHardware.totalMemoryGiB,32);
  const replaced=structuredClone(frozen);
  replaced.experiment.batches[n-1].rows[0].candidate++;
  await assert.rejects(createWorkflow({checkpoint:replaced,invoke}).step(),/冻结/);
@@ -94,6 +102,9 @@ for(let n=1;n<=3;n++){
  await flow.step();await move('next_proposal');
  const cp=flow.snapshot(),r=cp.database.orders.find(o=>o.id==='R'+n).report;
  assert.equal(r.executionReceipt.executor,'paired-values-v1');assert.equal(r.observation.batch,experiment.batches[n-1].id);
+ const device=readBoardDetail(cp,'R'+n+'/executionReceipt').data.device;
+ if(device.totalMemoryBytes)assert.equal(device.totalMemoryGiB,Number((device.totalMemoryBytes/2**30).toFixed(2)));
+ assert(!Object.hasOwn(device,'freeMemoryBytes'));
  const metrics=r.observation.metrics;
  assert.deepEqual([metrics.n,metrics.baselineMean,metrics.candidateMean,metrics.meanDelta,metrics.improved,metrics.unchanged,metrics.worsened],[3,9,...expectedStats[n-1]]);
  assert(!Object.hasOwn(r.observation,'arms'));

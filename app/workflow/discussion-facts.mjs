@@ -42,22 +42,35 @@ const workSubject=new RegExp(job,'u');
 const questionRequestsEvidence=/原表|表\s*[\d一二三四五六七八九十]+|原始行|原文|回读|原始证据|\b(?:table|source data|original measurements)\b/iu;
 const attribution=/^(?:(?:根据|依据)?(?:原表|表\s*[\d一二三四五六七八九十]+|原始行|原文|所引资料|表格)(?:的)?(?:数据|结果)?(?:可见|可以看出|证明|显示|表明|报告)\s*[：:\s]*)/u;
 const comparisonLanguage=/变化|升|降|增加|减少|提高|提升|差[值异量]|改善|恶化|变差|快|慢|翻倍|倍于|基线|候选|均值|平均|中位数|实测值|baseline|candidate|faster|slower|increas|decreas|differ|compared/iu;
+const listMarker=/^\s*(?:[-*+]\s+|[（(]\d+[）)]|\d+[.)）、](?!\d))\s*/u;
+function comparisonText(text,refs){
+  // A list marker, figure number or citation hash is not a measured value.
+  for(const ref of refs)text=text.replaceAll('['+ref+']','');
+  return text.replace(listMarker,'').trim();
+}
+function hasQuantity(text,refs){
+  const values=comparisonText(text,refs)
+    .replace(/(?:图|表|编号|\b(?:table|fig(?:ure)?\.?))\s*\d+(?![\d%％])|第\s*\d+\s*(?=[项篇章节个组])|\[\d+\]|\b(?:[23]D|[A-Za-z]*v\d+(?:\.\d+)*)\b/giu,'');
+  return /\d|[一二三四五六七八九十两半]+(?:成|倍|个百分点)|翻倍|减半/u.test(values);
+}
 
 // Inspect only the cited primary passages or object rows. An adjacent citation to a previous
 // discussion, review or another experiment is never a substitute for the original comparison.
 function checkedComparisons(refs,read){
   const rows=[];
+  let abstractCount=0;
   for(const ref of refs){
     const detail=read(ref);
     const key=ref.split('/').at(-1);
     if(detail?.kind==='scope'&&typeof detail.data?.body==='string'){
+      if(detail.data.sourceKind==='论文索引摘要'&&detail.data.body.trim())abstractCount++;
       rows.push(...sourceComparisons([{key,text:detail.data.body}]));
     }else if(detail?.kind==='object'){
       const values=pairedChange(detail.data?.baseline,detail.data?.candidate);
       if(values)rows.push({key,unit:detail.data.unit||'',metric:detail.data.metric,...values});
     }
   }
-  return rows;
+  return {rows,refs,abstractsOnly:abstractCount===refs.length,claims:new Set()};
 }
 
 function describePair(row){
@@ -214,9 +227,8 @@ export function reviewDirectorAnswer({answer,cited,checkpoint,question='',read,h
           }
         }
         if(attributed)return clause;
-        const hasQuantity=/\d|[一二三四五六七八九十两半]+(?:成|倍|个百分点)|翻倍|减半/u.test(outside);
-        if(!hasQuantity||!comparisonLanguage.test(spans.labels(body)))return clause;
         const labelText=spans.labels(body);
+        if(!comparisonLanguage.test(labelText)||!hasQuantity(outside,refs))return clause;
         const statement=labelText.replace(attribution,'');
         if(!refs.length){
           if(!cited.length&&(statement!==labelText||questionRequestsEvidence.test(question))&&!hypotheticalQuestion.test(question))return clause.replace(body,'本轮尚未回读该原表，数值解读待核');
@@ -225,7 +237,7 @@ export function reviewDirectorAnswer({answer,cited,checkpoint,question='',read,h
         }
         const group=JSON.stringify(refs);
         if(!readGroups.has(group))readGroups.set(group,checkedComparisons(refs,read));
-        const rows=readGroups.get(group);
+        const {rows,abstractsOnly,claims}=readGroups.get(group);
         try{
           if(refs.length===1&&checkNumericClaims([statement],rows))return clause;
         }catch(error){
@@ -233,6 +245,10 @@ export function reviewDirectorAnswer({answer,cited,checkpoint,question='',read,h
           return clause.replace(body,'原表'+describePair(error.row));
         }
         // For an open interpretation keep the scientist's wording and identify the scope of verification.
+        if(abstractsOnly&&!rows.length){
+          claims.add('「'+comparisonText(statement,refs)+'」');
+          return clause;
+        }
         const observed=refs.length===1&&rows.length===1?'该原件的'+describePair(rows[0])+'。':'';
         notes.add('数值解读待核。'+observed+'回读位置 '+refs.map(ref=>'['+ref+']').join(' '));
         return clause;
@@ -240,6 +256,11 @@ export function reviewDirectorAnswer({answer,cited,checkpoint,question='',read,h
     });
     return spans.restore(evaluated);
   }).join('');
+  for(const {refs,claims} of readGroups.values()){
+    if(!claims.size)continue;
+    const links=refs.map(ref=>'['+ref+']').join(' ');
+    notes.add('关于'+[...claims].join('、')+'，这里只引用了论文摘要 '+links+'，还需对照正文原表核实比较条件和具体数值。');
+  }
   if(showExecution){
     const plan=facts.formalPlan,independent=facts.latestIndependentExperiment;
     if(plan&&hostJobs.length){

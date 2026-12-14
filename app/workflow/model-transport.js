@@ -1,7 +1,9 @@
 /* Shared by the command-line workflow and the offline-compatible browser client. */
 (() => {
   'use strict';
-  function endpointFor(base, protocol) {
+  // The probe posts to the full URL. OpenCode's SDK appends the protocol suffix itself.
+  function endpointFor(base, protocol = 'chat-completions') {
+    if (!['chat-completions','anthropic-messages'].includes(protocol)) throw Error('模型服务协议无效。');
     let url;
     try {
       url = new URL(base);
@@ -12,14 +14,17 @@
     if ((!localHttp && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash) {
       throw new Error('请使用不带账号、查询参数和片段的 HTTPS 服务地址。');
     }
+    url.search = url.hash = '';
     const path = url.pathname.replace(/\/+$/, '');
     const suffix = protocol === 'anthropic-messages' ? '/messages' : '/chat/completions';
-    if (path.endsWith(suffix)) return url;
-    if (/\/(?:messages|chat\/completions|responses)$/.test(path)) throw Error('服务地址与所选协议不匹配。');
-    // Anthropic-compatible gateways may publish an SDK base such as /anthropic.
-    const needsVersion = protocol === 'anthropic-messages' ? !path.endsWith('/v1') : !path && url.hostname === 'api.openai.com';
-    url.pathname = path + (needsVersion ? '/v1' : '') + suffix;
-    return url;
+    if (path.endsWith(suffix)) url.pathname = path;
+    else {
+      if (/\/(?:messages|chat\/completions|responses)$/.test(path)) throw Error('服务地址与所选协议不匹配。');
+      // Anthropic-compatible gateways may publish an SDK base such as /anthropic.
+      const needsVersion = protocol === 'anthropic-messages' ? !path.endsWith('/v1') : !path && url.hostname === 'api.openai.com';
+      url.pathname = path + (needsVersion ? '/v1' : '') + suffix;
+    }
+    return {endpoint:url,baseURL:url.href.slice(0,-suffix.length)};
   }
 
   function hasCredential(text, token) {
@@ -58,10 +63,9 @@
         !input || typeof input !== 'object' || Array.isArray(input)) {
       throw new Error('岗位调用缺少有效的角色、任务或输入对象。');
     }
-    const protocol = config?.protocol || 'chat-completions';
-    if (!['chat-completions','anthropic-messages'].includes(protocol)) throw Error('模型服务协议无效。');
+    const protocol = config?.protocol;
     const messagesApi = protocol === 'anthropic-messages';
-    const endpoint = endpointFor(config?.base, protocol);
+    const {endpoint} = endpointFor(config?.base, protocol);
     const token = typeof config.token === 'string' ? config.token.trim() : '';
     const model = typeof config.model === 'string' ? config.model.trim() : '';
     if (!token || /[\r\n]/.test(token) || !model) throw new Error('请填写有效的模型名称和密钥。');
@@ -206,5 +210,5 @@
     if(result.data.ok!==true)throw Error('已收到回复，模型未按所选协议完成测试。');
     return {ok:true};
   }
-  globalThis.ResearchModelTransport = Object.freeze({requestRole,testConnection,readImage,observeImage,unsupportedImage});
+  globalThis.ResearchModelTransport = Object.freeze({endpointFor,requestRole,testConnection,readImage,observeImage,unsupportedImage});
 })();

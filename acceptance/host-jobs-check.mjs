@@ -10,10 +10,14 @@ import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
+import {createMandateReporter,reviewReturnedMandate} from '../app/opencode/mandate-report.mjs';
+import {reviewMandateOutcome} from '../app/opencode/background-delegations.mjs';
+import {createBackgroundReadings} from '../app/opencode/background-readings.mjs';
 import {openHostJobs} from '../app/opencode/host-jobs.mjs';
 import {openProjectStore} from '../app/opencode/project-store.mjs';
 import {createEnvironmentJobAdapter,registerJobTools,registerPythonSubmission} from '../app/opencode/workbench-jobs.mjs';
 import {createScientificPythonJob} from '../app/opencode/scientific-python-job.mjs';
+import {workMandates} from '../app/workflow/work-mandates.mjs';
 
 const fixture={id:'fixture',title:'校准',owner:'resources',requesters:['director','experiment'],
  normalize:manifest=>manifest};
@@ -98,6 +102,217 @@ async function checkDraftOwnership(parent){
  }finally{await jobs.close();}
 }
 
+async function checkDurableHandoffs(parent){
+ const home=await mkdtemp(join(parent,'handoffs-'));
+ let installs=0,runs=0;
+ const adapters=[{...script,id:'python.experiment',execute:async()=>{runs++;return {status:'completed',result:{count:1}};}},
+  {...fixture,id:'python.environment',requesters:['resources'],execute:async()=>{installs++;return {status:'failed',reason:'missing dependency'};}}];
+ let jobs=openHostJobs({home,adapters}),store=openProjectStore(home),background;
+ const id='study',refs=['a','b'].map(c=>'X:delegation/'+c.repeat(64)),operations=['science-a','science-b'];
+ try{
+  const discussionLog=operations.map((operation,i)=>({id:'Q'+(i+1),operation,question:'比较'+i,finishedAt:new Date().toISOString(),delivery:'background_dispatch',dispatchRef:refs[i],cited:[]}));
+  store.save({id,cp:{archivedEvidence:{},discussionLog}});
+  const env=jobs.request({projectId:id,role:'resources',capability:'python.environment',manifest:{title:'check'}});
+  jobs.provisionEnvironment(ticket(env),'first-install');await state(jobs,env,'failed');
+  for(const [index,ref] of refs.entries()){
+   const operation=operations[index],turn='Q'+(index+1);
+   store.delegations.issue(id,[{ref,kind:'delegation',origin:{projectId:id,workType:'scientific_draft',execution:'background',task:{operation,turn}},data:{status:'running',stage:'reviewing'}}]);
+   const job=jobs.request({projectId:id,role:'experiment',capability:'python.experiment',draftRef:ref,origin:{operation,turn},manifest:{title:'shared'}});
+   jobs.approveWithDependencies({...ticket(job),dependencies:[]},{actor:'director',operation,sourceTurn:turn,draftRef:ref,at:new Date().toISOString(),reason:'checked',draftSessionId:'worker-'+index,sessionScope:'scope-'+index,reviewSessionId:'review-'+index});
+   await state(jobs,job,'succeeded');
+  }
+  // Release committed in the host database; neither project projection was updated.
+  await jobs.close();store.close();
+  jobs=openHostJobs({home,adapters});store=openProjectStore(home);
+  assert.equal(store.delegations.get(id,refs[0]).data.status,'interrupted');
+  store.delegations.reconcileApprovals(jobs.draftApproval);
+  for(const [i,ref] of refs.entries()){
+   const entry=store.delegations.get(id,ref);
+   assert.equal(entry.data.stage,'approved');assert.equal(entry.origin.sessionId,'worker-'+i);assert.equal(entry.origin.sessionScope,'scope-'+i);
+  }
+  jobs.provisionEnvironment(ticket(env),'first-install');assert.equal(installs,1);
+  jobs.provisionEnvironment(ticket(env),'second-install');await state(jobs,env,'failed');assert.equal(installs,2);
+  const job=jobs.jobForDraft(id,refs[1]),items=()=>jobs.conversationReceipts(id,job.id,1);
+  assert.equal(runs,1);assert.deepEqual(items().map(r=>r.operation),operations);
+  assert.equal(new Set(items().map(r=>r.receiptRef)).size,1);
+  // The old reuse path linked the approval in the project but retained only
+  // the first job decision. Rebuild the missing second delivery on reopen.
+  await jobs.close();
+  const legacy=new DatabaseSync(join(home,'host-jobs.sqlite'));
+  legacy.prepare('UPDATE scientific_draft_jobs SET approved_attempt=NULL,decision=NULL WHERE ref=?').run(refs[1]);
+  legacy.close();
+  jobs=openHostJobs({home,adapters});
+  assert.deepEqual(items().map(r=>r.operation),[operations[0]]);
+  for(let pass=0;pass<2;pass++)store.delegations.reconcileApprovals(jobs.draftApproval,jobs.recoverDraftDelivery);
+  assert.deepEqual(items().map(r=>r.operation),operations);
+  const reused=jobs.taskJobs(id,{turn:'Q2',operation:operations[1],sourceHash:''})[0];
+  assert.equal(reused.decisions[0].action,'reuse');assert.equal(reused.receipts[0].attempt,1);
+  assert.equal(runs,1,'恢复历史交付不能触发执行');
+  const afterRestart=store.get(id);
+  const secondTurn=afterRestart.cp.discussionLog[1];
+  secondTurn.followUp='return_result';
+  secondTurn.cited=[job.receiptRef];
+  store.save(afterRestart);
+  background=createBackgroundReadings({getProject:store.get,hostJobs:jobs,delegations:store.delegations,
+   interpret:async({turn,receipt})=>{assert.equal(turn.operation,receipt.operation);return turn.question;}});
+  for(const operation of operations)background.authorize({id,operation,model:{token:'fixture-token',model:'fixture'}});
+  for(let i=0;i<100&&items().some(r=>!r.interpretation);i++)await delay(10);
+  assert.deepEqual(items().map(r=>r.interpretation),discussionLog.map(turn=>turn.question));
+  for(const operation of operations){
+   const t={projectId:id,id:job.id,attempt:1,operation};
+   assert.equal(items().find(r=>r.operation===operation).timing.firstVisibleAt,null);
+   jobs.confirmReceiptVisible(t);
+   await jobs.reviewConversationReceipt(t,async()=>assert.fail('duplicate reading'));
+  }
+ }finally{background?.close();await jobs.close();store.close();}
+}
+
+async function checkMandateAttempts(parent){
+ const home=await mkdtemp(join(parent,'mandate-attempts-')),first=Promise.withResolvers();
+ const jobs=openHostJobs({home,adapters:[{...script,id:'python.experiment',async execute({attempt}){
+  if(attempt===1){await first.promise;return {status:'failed',reason:'校准失败'};}
+  return {status:'completed',result:{value:7}};
+ }}]});
+ const store=openProjectStore(home),id='retest';
+ store.save({id,cp:{archivedEvidence:{}}});
+ function approve(label,index){
+  const ref='X:delegation/'+label.repeat(64),turn='Q'+index,operation='round-'+index;
+  const job=jobs.request({projectId:id,role:'experiment',capability:'python.experiment',draftRef:ref,origin:{operation,turn},manifest:{title:'same-input'}});
+  jobs.approveWithDependencies({...ticket(job),dependencies:[]},{actor:'director',operation,sourceTurn:turn,draftRef:ref,reason:'核对冻结输入'});
+  store.delegations.issue(id,[{ref,kind:'delegation',origin:{projectId:id,execution:'background',workType:'scientific_draft',mandate:{goal:label},task:{operation,turn}},
+   data:{status:'returned',stage:'approved',jobId:job.id}}]);
+  return {ref,job};
+ }
+ const review=(step,receiptRef,state)=>reviewMandateOutcome({project:store.get(id),ledger:store.delegations,hostJobs:jobs,op:'judge'},
+  {mandateRef:step.ref,receiptRef,state,finding:'核对本次运行'});
+ try{
+  const a=approve('a',1),b=approve('b',2);
+  first.resolve();
+  const failed=await state(jobs,a.job,'failed');
+  // Older reused drafts retained a project approval and a manifest binding but no per-draft attempt.
+  const legacyRef='X:delegation/'+'d'.repeat(64);
+  jobs.request({projectId:id,role:'experiment',capability:'python.experiment',draftRef:legacyRef,
+   origin:{operation:'old-import',turn:'Q1'},manifest:{title:'same-input'}});
+  assert.equal(jobs.receiptForDraft(id,legacyRef),null);
+  assert.equal(jobs.receiptForDraft(id,legacyRef,failed.id).receiptRef,failed.receiptRef);
+  jobs.continueByDirector(ticket(failed),{actor:'director',operation:'run-again',sourceTurn:'Q3',reason:'已核对校准故障'},'retry');
+  const second=await state(jobs,a.job,'succeeded'),c=approve('c',4);
+  assert.equal(jobs.receiptForDraft(id,legacyRef,failed.id),null);
+  const visible=jobs.list(id);
+  assert.equal(second.attempt,2);assert.equal(visible.length,1);
+  assert.deepEqual(visible[0].draftAttempts,[
+   ...[a,b].map(step=>({draftRef:step.ref,attempt:1,status:'failed',receiptRef:failed.receiptRef})),
+   {draftRef:c.ref,attempt:2,status:'succeeded',receiptRef:second.receiptRef},
+   {draftRef:legacyRef,attempt:null,status:null,receiptRef:null}
+  ]);
+  const report=createMandateReporter({home,store,hostJobs:jobs});
+  for(const early of [a,b]){
+   await assert.rejects(report({project:store.get(id),signal:new AbortController().signal,mandateRef:early.ref,receiptRef:second.receiptRef}),/最近一次已结束/);
+   assert.throws(()=>review(early,second.receiptRef,'accepted'),/终态回执/,'旧委托不能验收其他回合新取得的观测');
+   assert.equal(review(early,failed.receiptRef,'needs_work').attempt,1);
+  }
+  assert.throws(()=>review(c,failed.receiptRef,'needs_work'),/终态回执/);
+  assert.equal(review(c,second.receiptRef,'accepted').attempt,2);
+  const task=jobs.taskJobs(id,{turn:'Q1',operation:'round-1',sourceHash:''})[0];
+  assert.deepEqual(task.current,{attempt:1,status:'failed'},'保留最初委托的失败尝试，不读取其他问题的重试');
+  const original=jobs.conversationReceipts(id,a.job.id,1)[0];
+  assert.equal(original.canReview,true);
+  const firstReport={mandateRef:a.ref,sourceRef:a.ref,receiptRef:failed.receiptRef,jobId:failed.id,attempt:1,finding:'首次尝试未完成。'};
+  store.delegations.change(id,a.ref,['returned'],entry=>entry.data.deliveryReports={[failed.receiptRef]:firstReport});
+  const child='X:delegation/'+'e'.repeat(64);
+  store.delegations.issue(id,[{ref:child,kind:'delegation',origin:{projectId:id,execution:'background',workType:'scientific_draft',
+   mandateRef:a.ref,task:{turn:'Q5',operation:'round-5'}},data:{status:'running',stage:'reviewing',jobId:failed.id}}]);
+  const project=store.get(id),signal=new AbortController().signal;
+  const prior=await report({project,signal,mandateRef:a.ref,sourceRef:a.ref,receiptRef:failed.receiptRef});
+  assert.deepEqual(await report({project,signal,mandateRef:a.ref,receiptRef:failed.receiptRef}),prior);
+  const stage=await reviewReturnedMandate({store,hostJobs:jobs,project,turn:{operation:'round-1'},signal,receipt:original,report:prior});
+  assert.equal(stage.scope,'mandate_report');assert.equal(stage.text,firstReport.finding);
+  assert.equal(store.delegations.get(id,a.ref).data.outcomeHistory.length,1,'原问报告不得替仍在审阅的补问验收');
+ }finally{first.resolve();await jobs.close();store.close();}
+}
+
+async function checkReviewRecovery(parent){
+ const home=await mkdtemp(join(parent,'review-recovery-')),id='review';
+ let runs=0;
+ const adapters=[{...script,id:'python.experiment',execute:async()=>{runs++;return {status:'completed'};}}];
+ let jobs=openHostJobs({home,adapters}),store=openProjectStore(home);
+ const question='核对同一输入',source={id:'goal',generation:1,turn:'Q1',directionOperation:'direction'};
+ const resumed={...source,generation:2},task={turn:'Q2',operation:'issue',question};
+ const direction={projectId:id,sourceTurn:'Q1',sourceHash:createHash('sha256').update(question).digest('hex'),
+  operation:'direction',revision:1,mode:'proceed'};
+ store.save({id,cp:{archivedEvidence:{},researchDirection:direction,discussionLog:[
+  {id:'Q1',question,operation:'direction'},{id:'Q2',operation:'issue',question,goalSource:source,actor:'system'}]}});
+ const project=store.get(id);
+ project.lastRun={op:'review',action:'talk',state:'running',goalSource:resumed,pendingTurn:{id:'Q3',question}};
+ let sequence=0;
+ function frozen(title,fields={},origin={}){
+  const ref='X:delegation/'+String(++sequence).padStart(64,'0');
+  const job=jobs.request({projectId:id,role:'experiment',capability:'python.experiment',draftRef:ref,origin:task,manifest:{title}});
+  store.delegations.issue(id,[{ref,kind:'delegation',origin:{from:'director',role:'experiment',projectId:id,execution:'background',
+   workType:'scientific_draft',directionRevision:1,goalSource:source,task,mandate:{goal:title},...origin},
+   data:{status:'failed',stage:'blocked',jobId:job.id,fingerprint:job.fingerprint,finishedAt:new Date().toISOString(),...fields}}]);
+  return {ref,job};
+ }
+ try{
+  const actions=new Map(),worker={sharedTool(){}};
+  registerJobTools({directorTool:(name,_help,schema,handler)=>actions.set(name,args=>handler(z.object(schema).parse(args)))},
+   {experimentServer:worker,resourceServer:worker},{project,hostJobs:jobs,question,delegationLedger:store.delegations,
+    refreshBackground:()=>store.refreshBackgroundDelegations(project)},new Set());
+  const run=(step,args={})=>actions.get('run_host_job')({id:step.job.id,reason:'核对本稿。',...args});
+  const a=frozen('共享'),b=frozen('共享'),other=frozen('不同目标');
+  await assert.rejects(run(a),/多份委托/);
+  await assert.rejects(run(a,{draftRef:other.ref}),/未绑定/);
+  project.lastRun.goalSource={...resumed,id:'different'};
+  await assert.rejects(run(other),/不属于本次/);
+  project.lastRun.goalSource=resumed;
+  const stale=frozen('前一稿');
+  frozen('后续稿',{}, {mandateRef:stale.ref});
+  await assert.rejects(run(stale),/最新一次/);
+  await assert.rejects(run(frozen('不同指纹',{fingerprint:'wrong'})),/指纹/);
+  assert.equal(runs,0);
+  await run(b,{draftRef:b.ref});
+  const result=await state(jobs,b.job,'succeeded');
+  // Simulate a lost ledger write after the executor committed the grant.
+  store.delegations.change(id,b.ref,['returned'],entry=>Object.assign(entry.data,{status:'failed',stage:'blocked'}));
+  await run(b,{draftRef:b.ref});
+  await assert.rejects(run(a,{draftRef:a.ref}),/此前的尝试/);
+  assert.equal(jobs.receiptForDraft(id,a.ref),null);
+  assert.equal(jobs.receiptForDraft(id,b.ref).receiptRef,result.receiptRef);
+  assert.equal(store.delegations.get(id,b.ref).data.stage,'approved');
+  assert.equal(store.delegations.get(id,a.ref).data.stage,'blocked');
+  assert.throws(()=>jobs.approveWithDependencies({...ticket(a.job),dependencies:[]},
+   {actor:'director',draftRef:a.ref,operation:'late'}),/尝试号/);
+  assert.equal(runs,1);
+  // Simulate the old foreground path. Run decisions had the goal and
+  // operation, but no draftRef, and the ledger still said "blocked".
+  const legacy=frozen('旧放行'),ambiguous=frozen('旧共享'),wrong=frozen('跨目标'),early=frozen('旧尝试'),changed=frozen('原方向已变');
+  frozen('旧共享');
+  for(const [step,goalSource] of [[legacy,resumed],[ambiguous,resumed],[wrong,{...resumed,id:'different'}],
+    [early,source],[changed,{...resumed,directionOperation:'changed'}]]){
+   jobs.approveWithDependencies({...ticket(step.job),dependencies:[]},
+    {actor:'director',operation:'review',goalSource,at:new Date().toISOString()});
+   await state(jobs,step.job,'succeeded');
+   assert.equal(jobs.receiptForDraft(id,step.ref),null);
+  }
+  await jobs.close();store.close();
+  jobs=openHostJobs({home,adapters});store=openProjectStore(home);
+  for(let i=0;i<2;i++)store.delegations.reconcileApprovals(jobs.draftApproval,jobs.recoverDraftDelivery);
+  const receipt=jobs.receiptForDraft(id,legacy.ref);
+  assert.equal(receipt.attempt,1);
+  assert.equal(jobs.draftApproval(id,legacy.ref).recovered,true);
+  assert.equal(jobs.conversationReceipts(id,legacy.job.id)[0].draftRef,legacy.ref);
+  assert.equal(jobs.taskJobs(id,{...task,sourceHash:''}).find(j=>j.id===legacy.job.id).receipts[0].ref,receipt.receiptRef);
+  assert.equal(store.delegations.get(id,legacy.ref).data.stage,'approved');
+  const orders=workMandates({...store.get(id),hostJobs:jobs.list(id)});
+  assert.equal(orders.find(m=>m.ref===legacy.ref).label,'待实验主管回报');
+  for(const step of [a,ambiguous,wrong,early,changed]){
+   assert.equal(jobs.receiptForDraft(id,step.ref),null);
+   assert.equal(orders.find(m=>m.ref===step.ref).state,'blocked');
+  }
+  assert.equal(runs,6,'恢复与重送不能重复执行');
+ }finally{await jobs.close();store.close();}
+}
+
 async function checkScientificDraftValidation(parent){
  const home=await mkdtemp(join(parent,'scientific-validation-'));
  const source='print("draft")',project={id:'study',cp:{database:{orders:[{id:'E1',to:'experiment',report:{codeLanguage:'python',code:source}}]}},
@@ -159,6 +374,8 @@ async function checkDurableDependencies(parent){
   try{
    for(const job of [legacy,oldPlugin])db.prepare('UPDATE jobs SET fingerprint=? WHERE id=?').run(legacyFingerprint(job),job.id);
    db.exec(`ALTER TABLE jobs DROP COLUMN direction_scope;
+    DROP TABLE receipt_delivery_timing;
+    DROP TABLE environment_operations;
     DROP TABLE scientific_draft_jobs;
     DROP TABLE job_attempt_timing;
     DROP TABLE job_requests;
@@ -607,6 +824,9 @@ if(process.argv[2]==='crash'){
   await checkAcceleratorScheduling(home);
   await checkBackgroundVerification(home);
   await checkDraftOwnership(home);
+  await checkDurableHandoffs(home);
+  await checkMandateAttempts(home);
+  await checkReviewRecovery(home);
   await checkScientificDraftValidation(home);
   await checkDurableDependencies(home);
   await checkDirectorControl(home);

@@ -33,7 +33,7 @@ export function createPreferences({state,change,configureModel,renderProfiles,ho
    if(field.action){control.type='button';control.textContent=field.actionLabel;control.onclick=()=>{field.action();refresh();};}
    else if(field.choices){
     for(const [value,label] of field.choices)control.add(new Option(label,value));
-    control.onchange=()=>field.change(control.value);
+    control.onchange=()=>{field.change(control.value);refresh();};
    }else{control.type='checkbox';control.onchange=()=>field.change(control.checked);}
    refreshers.push(()=>{
     control.disabled=Boolean(field.disabled?.());
@@ -43,6 +43,13 @@ export function createPreferences({state,change,configureModel,renderProfiles,ho
    searchEntries.push({sectionId,title:field.label,keywords:[label,field.actionLabel,...(field.choices||[]).map(([,name])=>name)].filter(Boolean).join(' '),control});
    row.append(text,control);panel.append(row);
    if(field.hint){const hint=document.createElement('p');hint.className='preference-hint';hint.textContent=field.hint;panel.append(hint);}
+   if(field.notice){
+    const notice=document.createElement('p');notice.className='preference-hint';notice.setAttribute('role','status');panel.append(notice);
+    refreshers.push(()=>{
+     const message=field.notice();notice.hidden=!message;
+     if(notice.textContent!==message)notice.textContent=message;
+    });
+   }
   }
  }
  searchEntries.push({sectionId:'model',title:'添加服务商',keywords:'配置模型 模型与连接 API Key 服务 地址 测试 默认',control:el('configureModel')},
@@ -62,26 +69,30 @@ export function createPreferences({state,change,configureModel,renderProfiles,ho
   if(!results.childElementCount)results.textContent='没有匹配的设置。';
  }
  query.oninput=search;
+ function restoring(value){
+  saving=value;
+  if(value)list.setAttribute('aria-busy','true');else list.removeAttribute('aria-busy');
+  for(const button of list.querySelectorAll('button'))button.disabled=value;
+ }
  async function restore(op,id){
   if(saving)return;
-  saving=true;status.textContent='';
-  list.setAttribute('aria-busy','true');
-  try{
-   await change({op,id,archived:false});
-   refresh();
-   if(dialog.open&&active==='archive'){
-    const {directory}=state();
-    const parent=op==='updateSession'&&directory.groups.find(g=>g.id===directory.sessions[id]?.groupId&&g.archived);
-    status.textContent=parent?'会话已恢复到「'+parent.name+'」。恢复该项目后即可在侧栏看到。':'已恢复。';
-    (list.querySelector('button')||el('archiveSection')).focus();
-   }
-  }catch(error){status.textContent=error.message;}
-  finally{saving=false;list.removeAttribute('aria-busy');}
+  restoring(true);status.textContent='正在恢复…';
+  try{await change({op,id,archived:false});}
+  catch(error){status.textContent=error.message;return;}
+  finally{restoring(false);}
+  refresh();
+  if(dialog.open&&active==='archive'){
+   const {directory}=state();
+   const parent=op==='updateSession'&&directory.groups.find(g=>g.id===directory.sessions[id]?.groupId&&g.archived);
+   status.textContent=parent?'会话已恢复到「'+parent.name+'」。恢复该项目后即可在侧栏看到。':'已恢复。';
+   (list.querySelector('button')||el('archiveSection')).focus();
+  }
  }
  function refresh(){
   if(!dialog.open)return;
   const {directory,projects,model,busy,ready}=state();
-  el('currentModel').textContent=model?'当前使用 · '+model:'当前页面尚未连接模型';el('configureModel').disabled=busy;
+  el('currentModel').textContent=(model?'当前使用 · '+model:'当前页面尚未连接模型')+(busy?' · 当前回复结束后可切换':'');
+  el('configureModel').disabled=busy;
   if(active==='model')renderProfiles(el('profileList'));
   for(const update of refreshers)update();
   if(active!=='archive')return;
@@ -99,14 +110,19 @@ export function createPreferences({state,change,configureModel,renderProfiles,ho
    const heading=document.createElement('h4');heading.textContent=label;list.append(heading);
    for(const [id,title] of items){
     const row=document.createElement('div'),name=document.createElement('span'),button=document.createElement('button');
-    row.className='preference-row';name.textContent=title;button.type='button';button.textContent='恢复';
+    row.className='preference-row';name.textContent=title;button.type='button';button.textContent='恢复';button.disabled=saving;
     button.setAttribute('aria-label','恢复'+label+'「'+title+'」');button.onclick=()=>restore(op,id);
     row.append(name,button);list.append(row);
    }
   }
  }
- el('openPreferences').onclick=()=>{dialog.showModal();query.value='';search();section(active);pages.get(active).button.focus();};
+ function open(){dialog.showModal();query.value='';search();section(active);pages.get(active).button.focus();}
  el('closePreferences').onclick=()=>dialog.close();
  el('configureModel').onclick=configureModel;
- return {refresh,openModels(){if(!dialog.open)dialog.showModal();query.value='';search();section('model');el('modelSection').focus();}};
+ function backupNotice(message){
+  const notice=el('backupResult');
+  notice.textContent=message;
+  if(active==='archive'&&!layout.hidden)notice.scrollIntoView({block:'nearest'});
+ }
+ return {open,refresh,backupNotice,openModels(){if(!dialog.open)dialog.showModal();query.value='';search();section('model');el('modelSection').focus();}};
 }
