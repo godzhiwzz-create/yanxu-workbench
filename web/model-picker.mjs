@@ -1,17 +1,14 @@
-// The endpoint and protocol determine which page-local credential may be used.
-export function serviceKey({provider,base,protocol}){
- return JSON.stringify([provider,new URL(base).href,protocol]);
-}
+import {modelKey,serviceKey,serviceAddress,serviceTitle} from './model-connections.mjs';
+export {serviceKey};
 
 export function modelGroups(profiles,presets,query=''){
  const catalog=new Map(),saved=profiles.list();
- const modelKey=row=>JSON.stringify([serviceKey(row),row.model]);
  for(const row of saved)catalog.set(modelKey(row),row);
  for(const row of saved){
   const preset=presets[row.provider];
-  if(!preset?.base||serviceKey(row)!==serviceKey({...preset,provider:row.provider}))continue;
+  if(!preset?.base||serviceKey(row)!==serviceKey({...preset,provider:row.provider,connectionId:row.connectionId}))continue;
   for(const model of preset.models||[]){
-   const entry={provider:row.provider,base:row.base,protocol:row.protocol,model};
+   const entry={provider:row.provider,base:row.base,protocol:row.protocol,model,connectionId:row.connectionId,connectionNumber:row.connectionNumber};
    if(!catalog.has(modelKey(entry)))catalog.set(modelKey(entry),entry);
   }
  }
@@ -27,7 +24,7 @@ export function modelGroups(profiles,presets,query=''){
   for(const id of profiles.recent())add('最近使用',saved.find(row=>row.id===id));
  }
  for(const row of catalog.values()){
-  const label=presets[row.provider].name;
+  const label=serviceTitle(row,presets,saved);
   if([label,row.provider,row.model,row.base].some(value=>value.toLowerCase().includes(term)))add(label,row);
  }
  return groups;
@@ -47,9 +44,9 @@ export function createModelPicker({dialog,query,list,profiles,presets,current,co
     const pick=button(''),name=document.createElement('strong'),detail=document.createElement('small');
     name.textContent=row.model;
     const active=current();
-    const selected=!!active&&serviceKey(active)===serviceKey(row)&&active.model===row.model;
+    const selected=modelKey(active)===modelKey(row);
     if(selected)pick.setAttribute('aria-current','true');
-    detail.textContent=[presets[row.provider].name,new URL(row.base).host,selected?'当前使用':connected(row)?'':'需填写密钥'].filter(Boolean).join(' · ');
+    detail.textContent=[serviceTitle(row,presets,profiles.list()),serviceAddress(row),selected?'当前使用':connected(row)?'':'需填写密钥'].filter(Boolean).join(' · ');
     pick.className='picker-choice';pick.append(name,detail);pick.onclick=guard(()=>choose(row));
     const favorite=profiles.favorites().includes(row.id);
     const star=button(favorite?'★':'☆');star.className='picker-star';star.setAttribute('aria-pressed',String(favorite));

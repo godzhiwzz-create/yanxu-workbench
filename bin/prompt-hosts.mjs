@@ -1,5 +1,6 @@
 // All host definitions delegate to the same portable rule files.
 import {mkdir, readFile, readdir, writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {dirname, join} from 'node:path';
 
 import {copyPublicFile, publicFiles, publicPath} from './public-files.mjs';
@@ -20,6 +21,11 @@ export async function writePromptWorkspace(target) {
     await writeFile(dest, rule.replaceAll('../../../../docs/modules.md', '../../guide.md'));
   }
   await writeHostBindings(target);
+  const files = Object.create(null);
+  for (const {path, content} of await workspaceEntries(target)) {
+    files[path] = createHash('sha256').update(content.replaceAll('\r\n','\n')).digest('hex');
+  }
+  await writeFile(join(target, 'yanxu-kit.json'), JSON.stringify({format:'yanxu-workflow/1', files}, null, 2) + '\n');
 }
 
 const roles = {
@@ -39,7 +45,8 @@ export async function writeHostBindings(root) {
   for (const [role, [description, guide]] of Object.entries(roles)) {
     const name = 'research-' + role;
     const instructions = description + '\n从工作区根目录读取 rules/AGENTS.md、rules/' + role +
-      '/AGENTS.md 和 ' + guide + '。沿委托人的原工单办理，在实际目标库和工单写入可回读的结果。回主会话只给结论、引用、缺口和接手人。';
+      '/AGENTS.md 和 ' + guide + '。从 handoff.md 核对项目标识和论文库入口。只处理本次委托。文件型工单先读 orders/<单号>/order.md，只在同目录的 ' + role +
+      '.md 记录本岗认领、阻碍与交付，业务产物归各自的库。受阻时立即回报影响，解除后在原单接续。只读任务直接回复。向主会话交结论、引用、缺口和接手人。';
     const markdown = '---\nname: ' + name + '\ndescription: ' + description + '\n---\n\n' + instructions + '\n';
     for (const host of ['claude', 'qoder', 'codebuddy']) {
       await put('.' + host + '/agents/' + name + '.md', markdown);
@@ -50,18 +57,23 @@ export async function writeHostBindings(root) {
   }
 }
 
-// A single attachable text also works in hosts without ZIP import.
-export async function writeBootstrapText(root, target) {
-  const header = '请将下面的科研班底安装在当前获准的项目目录，随后由主会话担任科研负责人。每个文件条目的 path 是相对路径，content 是应写入的 UTF-8 原文。创建缺失文件；已有研究的索引、岗位配置、原件、工单和当前页须保留，冲突时沿用已有入口，必要时把班底放入独立子目录。只在这一目录安装，保留点目录。逐个核对实际落盘内容。宿主保护自身配置目录时，尊重权限：先用通用独立任务按 team.md 选择本岗规约，继续能完成的研究；报告哪些原生岗位文件未安装。需要具名注册时使用已配齐入口的发行 ZIP。按实际宿主加载对应入口，若需新会话才能发现岗位则说明。核对两库、四个主管以及负责人入口后，继续研究者本轮问题。以后按需读文件。';
+async function workspaceEntries(root) {
   const files = [];
   async function visit(relative) {
     const entries = await readdir(join(root, relative), {withFileTypes: true});
-    for (const entry of entries.sort((a,b) => a.name.localeCompare(b.name, 'en'))) {
+    for (const entry of entries.sort((a,b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
       const path = relative ? relative + '/' + entry.name : entry.name;
       if (entry.isDirectory()) await visit(path);
       else files.push({path, content: await readFile(join(root, path), 'utf8')});
     }
   }
   await visit('');
+  return files;
+}
+
+// A single attachable text also works in hosts without ZIP import.
+export async function writeBootstrapText(root, target) {
+  const header = '请在获准的研究目录启动研序。下面是相对路径和 UTF-8 原文。保留点目录，先写到独立临时目录，按其中 README.md 的方式用 setup.py init 安装并回读。只能写文件时直接在空目录建立工作区。保留已有配置、库、原单和当前页。读取项目 AGENTS.md 与 handoff.md，按 README.md 核实实际委派能力。主会话接任科研负责人，继续本轮问题。';
+  const files = await workspaceEntries(root);
   await writeFile(target, header + '\n\n' + JSON.stringify(files, null, 2) + '\n');
 }

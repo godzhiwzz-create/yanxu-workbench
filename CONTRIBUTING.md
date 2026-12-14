@@ -30,7 +30,7 @@
 | 新的科研文件格式、右栏查看器、Agent 读取器 | [材料扩展接口与示例](docs/interaction-system.md#开发者怎样添加一种文件格式) |
 | 对外提供的源码文件 | `bin/source-files.txt` 逐项收录。增加模块或公开测试时同步更新 |
 
-仓库的 `workflow/` 是研究者可直接复制的版本。修改岗位或宿主入口后，运行 `npm run channels -- --sync-workflow` 将同一次构建同步到仓内副本、ZIP 和单文本，再用 `npm run verify` 逐文件核对。
+仓库的 `workflow/` 是研究者可直接复制的版本。修改岗位或宿主入口后，运行 `npm run channels -- --sync-workflow` 同步仓内工作区和 `downloads/` 中的单文件提示词、工作流 ZIP。请一并提交这些生成文件。`npm run verify` 会重新构建并逐字节核对三个入口。
 
 ## 提交前验证
 

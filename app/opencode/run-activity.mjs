@@ -11,6 +11,7 @@ const labels = {
   request_environment:'正在将项目环境需求交给资源主管',read_environment:'正在回读本机环境工单与自检回执',
   inspect_python_host:'资源主管正在探测本机 Python 和虚拟环境组件',start_environment:'资源主管正在接手已授权的环境工单',
   startup:'正在连接本机科研工作台', project_state:'正在核对课题进度、现有方案和工单',
+  record_research_note:'负责人正在整理当前判断、反证和接续安排',
   inspect_local_hardware:'资源核对：正在查询本机处理器、显卡和可用资源',
   design_experiment:'负责人正在设计实验并确定事前预期', dispatch_plan:'负责人正在向实验和资源主管派单',
   confirm_plan:'正在办理已确认的实验方案', revise_metric_direction:'正在修订方案中的指标方向',
@@ -91,6 +92,7 @@ export function createRunActivity({question, token, signal}) {
       case 'list_saved_evidence': text = '正在从本课题已保存的证据中查找' + (query || '可用引用'); break;
       case 'queue_papers': text = info.count ? '正在登记 ' + info.count + ' 篇论文的后台阅读清单' : '正在接续已有论文清单'; break;
       case 'queue_check': text = '正在核对' + paper + '的现有登记'; break;
+      case 'summarize_papers': text = '正在汇总这批论文的阅读结果'; break;
       default: text = labels[stage] || '正在处理课题工具请求';
     }
     const diagnostic=toolDiagnostic(stage,info);

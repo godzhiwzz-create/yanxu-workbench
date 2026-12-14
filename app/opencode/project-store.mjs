@@ -1,5 +1,8 @@
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
+import {continuationSnapshot} from '../workflow/research-memory.mjs';
+import {canEditPairedInput} from '../workflow/adapters/paired-import.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {openSidebarStore,sidebarSchema} from './sidebar-store.mjs';
 import {migrateSchema} from '../storage/schema.mjs';
@@ -58,6 +61,14 @@ export function openProjectStore(home){
   try{db.prepare('DELETE FROM host_owner WHERE pid=?').run(process.pid);}
   finally{db.close();}
  }
+ const savedListeners=new Set();
+ function notifySaved(id){
+  for(const listener of savedListeners)listener(id);
+ }
+ function onProjectSaved(listener){
+  savedListeners.add(listener);
+  return ()=>savedListeners.delete(listener);
+ }
  const sidebar=openSidebarStore(db);
  const delegations=openDelegationLedger(db);
  const get=id=>{const row=db.prepare('SELECT body FROM projects WHERE id=?').get(id);return row&&delegations.project(JSON.parse(row.body));};
@@ -77,6 +88,7 @@ export function openProjectStore(home){
    if(evidence)(latest.cp.archivedEvidence||={})[evidence.ref]=evidence;
    latest.serial=row.serial+1;
    db.prepare('UPDATE projects SET serial=?,body=? WHERE id=?').run(latest.serial,JSON.stringify(latest),project.id);
+   notifySaved(project.id);
   }
  };
  function save(p){
@@ -101,6 +113,7 @@ export function openProjectStore(home){
   p.serial=serial;
   if(next.interactiveSerial!==undefined)p.interactiveSerial=next.interactiveSerial;
   if(next.cp!==p.cp)p.cp.archivedEvidence=next.cp.archivedEvidence;
+  notifySaved(p.id);
   return delegations.project(p);
  }
  for(const {body} of db.prepare(`SELECT body FROM projects WHERE json_extract(body,'$.lastRun.state')='running'
@@ -125,7 +138,7 @@ export function openProjectStore(home){
   }
   save(p);
  }
- function persistProject(p,sidebarGroupId,restoredGoal){
+ function persistProject(p,sidebarGroupId,restoredGoal,readingHistory){
   interruptDelegations(p.cp);
   interruptImportedBackground(p.cp,p.id);
   const next={...p,interactiveSerial:requestSerial(p.serial)+1};
@@ -134,7 +147,7 @@ export function openProjectStore(home){
    save(next);
    if(restoredGoal)db.prepare('UPDATE projects SET goal_state=? WHERE id=?').run(JSON.stringify(restoredGoal),p.id);
    if(sidebarGroupId!=null)sidebar.attachNew(p.id,sidebarGroupId);
-   publishCheckpoints([p.cp,...(p.cp.readingRuns||[])],p.id);
+   publishCheckpoints([p.cp,...(p.cp.readingRuns||[])],p.id,readingHistory);
    db.exec('COMMIT');
    Object.assign(p,{serial:next.serial,interactiveSerial:next.interactiveSerial});
   }catch(error){db.exec('ROLLBACK');throw error;}
@@ -204,7 +217,7 @@ export function openProjectStore(home){
  for(const {body} of db.prepare("SELECT body FROM projects WHERE EXISTS (SELECT 1 FROM json_each(body,'$.cp.paperQueue') WHERE json_extract(value,'$.status')='full')").all()){
   const p=JSON.parse(body);let changed=false;
   for(const row of p.cp.paperQueue){
-   if(row.status!=='full'||registeredInProject(p,p.papers.find(paper=>paper.id===row.key)))continue;
+   if(row.status!=='full'||registeredInProject(p,p.papers.find(paper=>paper.id===row.key),row.draftRunId))continue;
    row.status='pending';row.error='原件待核对登记回执';changed=true;
   }
   if(changed)save(p);
@@ -226,6 +239,21 @@ export function openProjectStore(home){
   }
  }
 
+ // An archive query may touch only one project out of a large workspace.
+ // Reading its short title must not hydrate every checkpoint or background receipt.
+ const titleById=db.prepare("SELECT json_extract(body,'$.goal') AS goal FROM projects WHERE id=?");
+ function projectTitle(id){return titleById.get(id)?.goal;}
+ // Only the accepted K1 directory is needed to resolve a pre-publication citation.
+ // Filter by the owning project's primary key and keep paper bodies inside SQLite.
+ const acceptedReadings=db.prepare(`SELECT json_extract(r.value,'$.runId') AS run,
+   json_extract(k.value,'$.report.materials') AS materials
+   FROM projects p, json_each(p.body,'$.cp.readingRuns') r, json_each(r.value,'$.database.orders') k
+   WHERE p.id=? AND json_extract(k.value,'$.id')='K1' AND json_extract(k.value,'$.status')='accepted'
+     AND json_type(k.value,'$.report.materials')='array'`);
+ function *readingReceipts(id){
+  for(const {run,materials} of acceptedReadings.iterate(id))
+   for(const entry of JSON.parse(materials))yield {run,entry};
+ }
  function list(summary){
   if(summary)return db.prepare("SELECT id,serial,json_extract(body,'$.goal') AS goal FROM projects ORDER BY rowid").all();
   return db.prepare('SELECT body FROM projects ORDER BY rowid').all().map(row=>delegations.project(JSON.parse(row.body)));
@@ -242,10 +270,32 @@ export function openProjectStore(home){
  function saveClientProject(input){
   validate(input);
   const existing=get(input.id);
-  const cp={...input.cp};
+  let cp={...input.cp};
+  if(input.continueFrom!==undefined){
+   if(existing||!validId(input.continueFrom)||input.papers.length)
+    throw new WorkbenchError('invalid_request','接续须使用新会话，材料请在创建后单独添加。');
+   const source=get(input.continueFrom);
+   if(!source)throw new WorkbenchError('not_found','原会话不存在。');
+   cp={...createWorkflow({experiment:null}).snapshot(),goal:input.goal,...continuationSnapshot(source)};
+  }
+  if(existing&&!canEditPairedInput(existing.cp)){
+   if(canEditPairedInput(cp)||!isDeepStrictEqual(existing.cp.experiment??null,cp.experiment??null))
+    throw new WorkbenchError('invalid_request','当前对照协议已冻结。请保留原始观测，另开批次或新会话。');
+  }
   // Saving attachments or a widget from an older client must preserve the director's project decision.
   for(const field of ['researchDirection','directionHistory','requirementReviews']){
    if(existing?.cp[field]!==undefined)cp[field]=existing.cp[field];else delete cp[field];
+  }
+  // A legacy client can still save cards without erasing or inventing server-owned memory.
+  if(!input.continueFrom){
+   for(const field of ['researchNotes','continuation']){
+    if(existing?.cp[field]!==undefined)cp[field]=existing.cp[field];else delete cp[field];
+   }
+   const fixed=ref=>/^X:(prior|research-note|paired-input)\//.test(ref);
+   const receiptEntries=Object.entries(existing?.cp.archivedEvidence||{}).filter(([ref])=>fixed(ref));
+   if(cp.archivedEvidence||receiptEntries.length)cp.archivedEvidence=Object.fromEntries([
+    ...Object.entries(cp.archivedEvidence||{}).filter(([ref])=>!fixed(ref)),...receiptEntries
+   ]);
   }
   const project={...existing,id:input.id,serial:input.serial,goal:input.goal,papers:input.papers,cp,hostSessions:existing?.hostSessions||{}};
   persistProject(project,existing?undefined:input.sidebarGroupId);
@@ -281,7 +331,7 @@ export function openProjectStore(home){
   else db.prepare('INSERT OR REPLACE INTO reply_feedback(project_id,turn_id,answer_hash,rating) VALUES(?,?,?,?)').run(id,turnId,replyHash(turn),rating);
   return {turnId,rating};
  }
- return {close,get,save,list,sidebar,delegations,
+ return {close,get,save,list,projectTitle,readingReceipts,sidebar,delegations,onProjectSaved,
   environments,getGoal:id=>JSON.parse(db.prepare('SELECT goal_state FROM projects WHERE id=?').get(id)?.goal_state||'null'),
   setGoal:(id,goal)=>db.prepare('UPDATE projects SET goal_state=? WHERE id=?').run(JSON.stringify(goal),id),refreshBackgroundDelegations:delegations.project,validate,persistProject,saveClientProject,getFeedback,setFeedback,archivedProject,searchPendingAttempts,findReading,projectsWithPaper,flushPapers,
   researchDirection:id=>JSON.parse(db.prepare("SELECT json_extract(body,'$.cp.researchDirection') AS direction FROM projects WHERE id=?").get(id)?.direction||'null'),

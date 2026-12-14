@@ -1,10 +1,12 @@
 import {goalAuthority} from './goal-authority.mjs';
+import {pairedQuery,registerProjectState} from './paired-evidence.mjs';
 import {canConsult,handoffReference,handoffScope,directorHandoffDecision} from '../workflow/handoff.mjs';
-import {assertDirectionAllowsWork,directionScope} from '../workflow/research-direction.mjs';
+import {assertDirectionAllowsWork} from '../workflow/research-direction.mjs';
+import {directionBrief} from './director-context.mjs';
 import { z } from 'zod';
 import { shortText } from './tool-server.mjs';
 import {executionTask} from './execution-task.mjs';
-import { inspectLocalHardware, inspectPlanResources } from './local-hardware.mjs';
+import { hardwareDescription, inspectLocalHardware, inspectPlanResources } from './local-hardware.mjs';
 import { checkPythonSyntax } from './python-syntax.mjs';
 import { createWorkflow, needsResolution,runUntilDecision } from '../workflow/engine.mjs';
 import {
@@ -23,10 +25,11 @@ import {projectExecutionFacts} from '../workflow/discussion-facts.mjs';
 import { matchingEditions, publishKnowledge } from '../storage/shared-knowledge.mjs';
 
 export function registerExperimentTools(
-  { directorTool, sharedTool },
+  server,
   { project, home, save, signal, invoke, question, reportOnly, hostJobs, refreshBackground },
   workers
 ) {
+  const {directorTool}=server;
   const decisionContext = !reportOnly && question ? {current:{turn:'current',question}} : null;
   function refreshPlanContext() {
     const context = decisionContext && planDecisionContext(project.cp, question);
@@ -51,7 +54,8 @@ export function registerExperimentTools(
       round: project.cp.round,
       handoff: board.hold ? {...board.hold,ref:handoffReference(project.cp)} : null,
       goal: project.goal,
-      ...(project.cp.researchDirection?{researchDirection:directionScope(project.cp)}:{}),
+      experimentInput: board.project.experiment,
+      ...directionBrief(project),
       papers: project.papers.map(({ id, title }) => ({ id, title })),
       orders: project.cp.database.orders.map(({ id, to, status, goal }) => ({ id, to, status, goal })),
       plan: board.plans.at(-1),
@@ -61,17 +65,14 @@ export function registerExperimentTools(
   const inspectHardware = () => inspectLocalHardware(home, signal);
   directorTool(
     'inspect_local_hardware',
-    '只读查询运行工作台这台机器的 CPU、内存、GPU 和工作目录所在磁盘余量。设计本机实验、估算可行规模或研究者询问设备时调用。',
+    hardwareDescription,
     {},
     inspectHardware
   );
-  const stateDescription = reportOnly?'查询本项目的方案、工单和论文登记目录。':'不传参数查项目概况。传 turn（如 Q2 或 current）可按研究者原话追查主管委托、环境单、实际作业、各次回执与答复状态。工单的当前状态可以来自另一次尝试，按 receipts 核对这次委托实际获准的结果。';
-  const stateSchema=reportOnly?{}:{turn:z.string().regex(/^(current|Q[1-9]\d*)$/).optional()};
-  sharedTool('project_state', stateDescription, stateSchema, state);
-  if (workers && !reportOnly) {
-    workers.experimentServer.sharedTool('project_state', stateDescription, stateSchema, state);
-    workers.resourceServer.sharedTool('project_state', stateDescription, stateSchema, state);
-  }
+  const stateDescription = reportOnly?'查询本项目的方案、工单和论文登记目录。':'不传参数查项目概况，experimentInput 列出已导入数据的指标、单位、改善方向与批次数。传 turn（如 Q2 或 current）可按研究者原话追查主管委托、环境单、实际作业、各次回执与答复状态。工单的当前状态可以来自另一次尝试，按 receipts 核对这次委托实际获准的结果。';
+  const stateSchema=reportOnly?{}:{turn:z.string().regex(/^(current|Q[1-9]\d*)$/).optional(),paired:pairedQuery};
+  for(const target of [server,...(workers&&!reportOnly?[workers.experimentServer,workers.resourceServer]:[])])
+    registerProjectState(target,stateDescription,stateSchema,state,{project,save});
   async function advance(first = {}) {
     if (!project.papers.length && project.cp.phase==='intake') throw Error('形成实验提案需要先入库支撑材料。');
     const flow = createWorkflow({

@@ -68,7 +68,7 @@ try{
  assert.throws(()=>assign(supplement,b),{code:'not_found'});
  const ledger=store.delegations;await until(()=>ledger.get(project.id,later.ref).data.status==='returned');
  let status='failed';
- const hostJobs={jobForDraft:(_id,ref)=>ref===later.ref?{id:'J1',attempt:2,status,receiptRef:'fixed-receipt'}:null};
+ const hostJobs={receiptForDraft:(_id,ref)=>ref===later.ref?{id:'J1',attempt:2,status,receiptRef:'fixed-receipt'}:null};
  const check=args=>reviewMandateOutcome({project,ledger,hostJobs,op:'review',token:model.token},
   {mandateRef:root.ref,receiptRef:'fixed-receipt',state:'accepted',finding:'机制初步可观察',...args});
  assert.throws(()=>check({receiptRef:'prior-or-resource-only'}),/最近一次/);
@@ -83,6 +83,16 @@ try{
  assert.equal(ledger.get(project.id,root.ref).data.outcomeHistory.length,2);
  assert.equal(assign(supplement).ref,later.ref,'跨重送可回查已完成步骤');
  assert.throws(()=>assign({...supplement,purpose:'全新测量'}),/已验收/);
+ const unfinished=assign({purpose:'补测恢复',plan:'同一对照'});
+ const requestAgain={purpose:'冻结前发生中断',mandateRef:unfinished.ref};
+ const original=assign(requestAgain);
+ await until(()=>ledger.get(project.id,original.ref).data.status==='returned');
+ ledger.change(project.id,original.ref,['returned'],entry=>Object.assign(entry.data,{status:'interrupted',stage:'drafting'}));
+ assert.equal(assign(requestAgain).ref,original.ref);
+ const retry=()=>service.submit({project,model,assignments:[{role:'experiment',kind:'scientific_draft',goal:requestAgain.purpose,request:requestAgain,attemptKey:'retry-1'}]})[0];
+ const renewed=retry();assert.notEqual(renewed.ref,original.ref);
+ assert.equal(renewed.mandateRef,unfinished.ref);assert.equal(renewed.attempt,2);assert.equal(retry().ref,renewed.ref);
+ await until(()=>ledger.get(project.id,renewed.ref).data.status==='returned');
  entered.length=0;
  const assignments=[{role:'experiment',goal:'慢调查'},{role:'resources',goal:'快调查'},{role:'experiment',goal:'同岗下一件'}];
  const [slow,fast,following]=service.submit({project:a,assignments,model});

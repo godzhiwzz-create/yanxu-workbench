@@ -8,11 +8,13 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {openRuntime} from '../app/opencode/runtime.mjs';
+import {createWorkflow} from '../app/workflow/engine.mjs';
 import {createRunActivity} from '../app/opencode/run-activity.mjs';
 import {createToolServer} from '../app/opencode/tool-server.mjs';
+import {indexAbstractRef} from '../app/opencode/evidence-cache.mjs';
 import {pairedValues} from '../app/workflow/adapters/paired-values.mjs';
 import {roles} from '../app/workflow/roles.mjs';
-import {sampleKnowledge} from './reader-fixture.mjs';
+import {calibrationPdf,sampleKnowledge} from './reader-fixture.mjs';
 import {checkPythonSyntax} from '../app/opencode/python-syntax.mjs';
 
 // A long reading session keeps its first steps for the answer, even after the polling window moves on.
@@ -27,6 +29,8 @@ let nativeCalls=0,repairedReceipts=0,app,origin;
 const workers=new Set();let releaseWorkers;
 const gate=new Promise(done=>{releaseWorkers=done;});
 let releaseReading,readingStarted=false;
+let waitingForDirector;
+const autoReading={reads:[],classifications:[],release:Promise.withResolvers()};
 const readingGate=new Promise(resolve=>{releaseReading=resolve;});
 let truncateReply=false;
 const maintenanceInputs=[];
@@ -34,7 +38,7 @@ let badPriority=false;
 let scientificReply='';
 let routingCapture;
 let parameterCorrection;
-let nextTool='project_state',nextArgs={},deviceReply='';
+let nextTool='project_state',nextArgs={},deviceReply='',memoryCalls;
 let openTeamCase;
 let interruptedJob,backgroundInterpretations=0,pendingInterpretation;
 async function interruptedJobReply(input,caseState){
@@ -161,6 +165,7 @@ function openTeamResponse(test,input) {
 const llm=createServer(async(req,res)=>{
  const chunks=[];for await(const chunk of req)chunks.push(chunk);
  const input=JSON.parse(Buffer.concat(chunks)),name=input.tools?.find(t=>t.function?.name==='yanxu_'+nextTool)?.function.name;
+ if(memoryCalls)memoryCalls.push(input);
  if(!input.tools&&input.messages.at(-1)?.content.includes('仅使用提供的字段')){
   const {input:packet}=JSON.parse(input.messages.at(-1).content);
   assert.equal(packet.values.find(x=>x.name==='sample')?.value,1);
@@ -178,6 +183,11 @@ const llm=createServer(async(req,res)=>{
  if(observed&&nextTool==='inspect_local_hardware')deviceReply=JSON.stringify(input.messages.at(-1).content);
  const message=JSON.stringify(input.messages.at(-1)?.content);
  let answer='已核对当前项目。';
+ if(waitingForDirector&&observed&&nextTool==='queue_papers'&&message.includes('Slow Paper')){
+  waitingForDirector.entered.resolve();
+  await waitingForDirector.release.promise;
+  answer='可以先检查评测数据是否覆盖同一种偏移，再比较校准策略。';
+ }
  if(message.includes('从当轮维护委托提取具名核查对象')){
   const {request}=JSON.parse(input.messages.at(-1).content).input;
   const selector=request.includes('蓝鹊-913')?{targets:[{kind:'attachment',ref:'蓝鹊-913 的附录文件'}],recipient:'knowledge'}:
@@ -193,6 +203,20 @@ const llm=createServer(async(req,res)=>{
  }else if(message.includes('修正本工单的完整回单')&&message.includes('优先项')){
   const packet=maintenanceInputs.at(-1);
   answer=JSON.stringify({order:packet.order,priority:badPriority?'invented':packet.candidates[0]?.key??null});
+ }else if(message.includes('本次交付仅输出任务要求')&&message.includes('auto-public-')){
+  const {input:row}=JSON.parse(input.messages.at(-1).content);
+  if(row.notes){
+   const {id}=row.notes[0];
+   const failOnce=id==='auto-public-c'&&!autoReading.classifications.includes(id);
+   autoReading.classifications.push(id);
+   if(id==='auto-public-a')await autoReading.release.promise;
+   answer=JSON.stringify(failOnce?{outcome:'blocked',reason:'合成分类暂缺',nextOwner:'knowledge',nextAction:'接续分类',evidence:[]}:
+    {entries:[{id,kind:'验证记录',tags:['校准']}]});
+  }else{
+   autoReading.reads.push(row.id);
+   const judgement={claim:'作者给出两项校准观测',limit:'仅限所列条件'};
+   answer=JSON.stringify({id:row.id,...judgement,...sampleKnowledge({...row,...judgement})});
+  }
  }else if(message.includes('本次交付仅输出任务要求')&&message.includes('slow-paper')){
   readingStarted=true;await readingGate;answer=JSON.stringify({outcome:'blocked',reason:'合成读本暂停',nextAction:'本轮保留待办'});
  }else if(message.includes('最小可运行预实验')){
@@ -211,6 +235,17 @@ const llm=createServer(async(req,res)=>{
  if(truncateReply)answer='';
  let callName=name,callArgs=nextArgs,cut=truncateReply;
  let toolCall=name && !observed&&answer==='已核对当前项目。';
+ const registry=input.tools?.find(t=>t.function.name==='yanxu_describe_tool')?.function;
+ if(!name&&registry?.parameters.properties.name.enum.includes(nextTool)){
+  if(!observed&&answer==='已核对当前项目。'){
+   callName=registry.name;callArgs={name:nextTool};toolCall=true;
+  }else if(observed&&input.messages.at(-2)?.tool_calls?.[0]?.function.name===registry.name){
+   const definition=JSON.parse(input.messages.at(-1).content);
+   assert.equal(definition.name,nextTool);
+   assert.equal(definition.inputSchema.type,'object');
+   callName='yanxu_use_tool';callArgs={name:definition.name,args:nextArgs};toolCall=true;
+  }
+ }
  if(parameterCorrection){
   if(observed)parameterCorrection.push(input.messages.at(-1).content);
   callName='yanxu_project_state';
@@ -324,7 +359,7 @@ async function checkDirectorRouting(){
 }
 
 async function start(){
- app=spawn(process.execPath,['bin/opencode-workbench.mjs'],{env:{...process.env,PORT:'0',YANXU_OPENCODE_HOME:home},stdio:['ignore','pipe','pipe']});
+ app=spawn(process.execPath,['bin/opencode-workbench.mjs'],{env:{...process.env,PORT:'0',YANXU_OPENCODE_HOME:home,YANXU_LIBRARY_DIR:join(home,'library')},stdio:['ignore','pipe','pipe']});
  origin=await new Promise((ok,fail)=>{
   const timer=setTimeout(()=>fail(Error('研序启动超时')),20000);
   app.once('exit',code=>{clearTimeout(timer);fail(Error('启动失败 '+code));});
@@ -377,6 +412,7 @@ try{
  truncateReply=false;
  let latest=await (await fetch(origin+'/api/project?id='+id)).json();
  assert.equal(latest.cp.discussionLog.length,2);
+ assert.equal(latest.hostSessions.director,undefined,'中断的前台会话当场解绑，后续自动唤醒不能重新启用');
  const repeatedFailure=await post('/api/run?background=1',limitRequest);
  assert.equal(repeatedFailure.code,202);assert.equal(repeatedFailure.data.op,limitRequest.op);
  const afterReplay=await (await fetch(origin+'/api/project?id='+id)).json();
@@ -387,7 +423,8 @@ try{
   nextTool=name;nextArgs=args;
   const result=await post('/api/run',{...b,id:latest.id,op:randomUUID(),serial:latest.serial,question});
   assert.equal(result.code,200,result.data.error);
-  assert(result.data.cp.discussionLog.at(-1).toolLog.includes(name));
+  const log=result.data.cp.discussionLog.at(-1).toolLog;
+  assert(log.includes(name),name+' · '+log.join(', '));
   latest=result.data;
  }
  // The saved turn must mention the actual query even when the tool finishes between status polls.
@@ -407,7 +444,9 @@ try{
  assert(Date.parse(latest.lastRun.finishedAt)>=Date.parse(lookupTurn.finishedAt));
  await toolTurn('inspect_experiment_attempt',{query:'尚未产生观测的项目'},'请单独检索已实测、待验收的尝试');
  await toolTurn('inspect_local_hardware',{},'根据这台机器的配置估算实验规模');
- for(const field of ['cpuModel','totalMemoryBytes','graphics','executionBoundary'])assert(deviceReply.includes(field));
+ for(const field of ['cpuModel','totalMemoryBytes','totalMemoryGiB','freeMemoryBytes','availableMemoryBytes','memoryPressure',
+  'memorySummary','memoryGuidance','不得仅凭空闲值','graphics','executionBoundary'])assert(deviceReply.includes(field));
+ if(process.platform==='darwin')assert(deviceReply.includes('系统可用内存未知'));
  const widgetId='comparison';
  await toolTurn('put_widget',{id:widgetId,title:'比较条件',fields:[{label:'计算预算',value:'待确认'}]},'把要对齐的比较条件放进侧栏');
  await toolTurn('list_widgets',{id:widgetId},'查看刚才的比较卡');
@@ -578,12 +617,31 @@ try{
  const study={...paper,id:'slow-paper',title:'Slow Paper',abstract:'第一个公开测试结果。'};
  const slowProject=await post('/api/save',{...latest,papers:[...latest.papers,study]});
  assert.equal(slowProject.code,200,slowProject.data.error);latest=slowProject.data;
- await toolTurn('queue_papers',{titles:[study.title]},'登记 Slow Paper');
+ waitingForDirector={entered:Promise.withResolvers(),release:Promise.withResolvers()};
+ const firstDiscussion=toolTurn('queue_papers',{titles:[study.title]},'登记 Slow Paper，先讨论怎么比较校准策略。');
  try{
+  await Promise.race([waitingForDirector.entered.promise,firstDiscussion]);
   for(let i=0;i<160&&!readingStarted;i++)await new Promise(r=>setTimeout(r,100));
-  assert(readingStarted,'后台阅读应独立开始');
+  assert(readingStarted,'前台还没写完首答时，后台阅读就应独立开始');
+  const parallel=await (await fetch(origin+'/api/status?id='+latest.id)).json();
+  assert(parallel.stage&&parallel.op);
+  assert.equal(parallel.paperBatch.operation,parallel.op);
+  assert.equal(parallel.paperBatch.state,'running');
+  waitingForDirector.release.resolve();
+  await firstDiscussion;
+  assert.match(latest.cp.discussionLog.at(-1).answer,/先检查评测数据/);
   latest=await (await fetch(origin+'/api/project?id='+latest.id)).json();
+  const status=await (await fetch(origin+'/api/status?id='+latest.id)).json();
+  const handoff=latest.cp.discussionLog.at(-1);
+  assert.deepEqual(handoff.paperRequest,['title:'+study.title]);
+  assert.equal(status.paperBatch.operation,handoff.operation);
+  assert.equal(status.paperBatch.state,'running');
+  assert.equal(status.paperBatch.activeId,handoff.paperRequest[0]);
+  assert.equal(status.stage,null,'前台空闲时仍能看到后台进度');
+  scientificReply='先固定数据划分，保持校准与评测样本互斥。';
   await toolTurn('project_state',{},'先根据已登记的材料汇报进展');
+  assert.match(latest.cp.discussionLog.at(-1).answer,/保持校准与评测样本互斥/);
+  scientificReply='';
   assert.equal(latest.paperBatch.state,'running');
   await toolTurn('record_direction',{mode:'paused'},'先暂停整个项目，论文阅读也先停下。');
   for(let i=0;i<100;i++){
@@ -595,7 +653,7 @@ try{
   assert.equal(latest.cp.paperQueue.find(r=>r.key===study.id).status,'pending');
   const refused=await post('/api/run',{...b,id:latest.id,op:randomUUID(),serial:latest.serial,action:'resume_papers'});
   assert.match(refused.data.error,/暂停/);
- }finally{releaseReading();}
+ }finally{waitingForDirector.release.resolve();waitingForDirector=undefined;releaseReading();}
  await toolTurn('record_direction',{mode:'prepare'},'恢复方向，接续准备工作。');
  await toolTurn('queue_papers',{keys:[study.id]},'接续原来的论文清单。');
  for(let i=0;i<220;i++){
@@ -669,7 +727,13 @@ try{
  const passage='X:read/trial/ERR/passage_1',latency='X:read/trial/TIME/passage_002';
  const singlePrediction='X:host-job/fixture/prediction/1/file-1-'+'a'.repeat(64)+'/L1c0-L1c40';
  const sourceAnswer='表2证明候选误差下降90%，实验已完成。';
+ const abstractOrigin={paper:'fixture-calibration',scope:'abstract'};
+ const abstractUrl='https://example.org/papers/fixture-calibration';
+ const abstractData={title:'合成场景中的校准对照',source:abstractUrl,sourceRef:abstractUrl,sourceKind:'论文索引摘要',
+  body:'作者在合成场景中比较两种校准方法，未报告真实场景结果。'};
+ const abstractRef=indexAbstractRef(abstractOrigin,abstractData);
  latest.cp.archivedEvidence={...latest.cp.archivedEvidence,
+  [abstractRef]:{ref:abstractRef,kind:'scope',origin:abstractOrigin,data:abstractData},
   [singlePrediction]:{ref:singlePrediction,kind:'scope',data:{heading:'单侧预测原件',body:'{"sampleId":"case-A","id":"B1","xyxy":[4,0,12,8]}'}},
   [passage]:{ref:passage,kind:'scope',data:{body:'表2. 相同配对样本20对，误差越低越好；基线10，候选12。差值+2。'}},
   [latency]:{ref:latency,kind:'scope',data:{body:'Baseline latency 160 ms, candidate latency 120 ms.'}}};
@@ -714,6 +778,24 @@ try{
   assert(partial.includes(latency)&&!partial.includes('不可发布')&&!partial.includes(invalid));
   assert.equal(latest.cp.discussionLog.filter(t=>t.operation===turn.operation).length,1);
  }
+ // A shortened digest must expand in place. The next answer reuses the exact receipt without a model tool call.
+ const shortRef=abstractRef.replace(/([a-f0-9]{4})[a-f0-9]{60}/,'$1...');
+ scientificReply='作者比较了两种校准方法。['+shortRef+']\n\n对照范围仅限合成场景。';
+ await toolTurn('read_evidence',{refs:[abstractRef]},'这篇摘要比较了什么？');
+ const abstractTurn=latest.cp.discussionLog.at(-1);
+ assert.equal(abstractTurn.answer,scientificReply.replace(shortRef,abstractRef));
+ assert.deepEqual(abstractTurn.cited,[abstractRef]);
+ assert(!abstractTurn.activity.some(event=>event.stage==='citation_review_failed'));
+ const callsBeforeFollowUp=nativeCalls;
+ nextTool='none';
+ scientificReply='摘要没有报告真实场景结果。['+abstractRef+']\n\n建议单独核对真实场景的表现。';
+ const reuse=await post('/api/run',{...b,id:latest.id,op:randomUUID(),serial:latest.serial,question:'能把这个比较推广到真实场景吗？'});
+ assert.equal(reuse.code,200,reuse.data.error);latest=reuse.data;
+ const reuseTurn=latest.cp.discussionLog.at(-1);
+ assert.equal(nativeCalls,callsBeforeFollowUp);
+ assert.equal(reuseTurn.answer,scientificReply);
+ assert.deepEqual(reuseTurn.cited,[abstractRef]);
+ assert(!reuseTurn.activity.some(event=>event.stage==='citation_review_failed'));
  scientificReply='';
  // A direct current-turn preparation request with an execution prohibition still opens the two preparation orders.
  const extraId=randomUUID(),fresh={...seeded.data,id:extraId,serial:0,hostSessions:undefined,lastOperation:undefined,lastRun:undefined};
@@ -891,5 +973,95 @@ try{
  }finally{pause.finish.resolve();}
  openTeamCase=null;
  assert(nativeCalls>=2);assert(!JSON.stringify(second.data).includes(model.token));
+ // Native model requests, not just the saved checkpoint, must receive the
+ // underlying constraint after changing account, model or conversation.
+ memoryCalls=[];
+ const researchId=randomUUID(),marker='HOLDOUT_27';
+ const cp=createWorkflow({experiment:null}).snapshot();
+ const history=['核对零假设','验证集用 '+marker,'再看均值','再看方差','还要比较中位数'];
+ cp.discussionLog=history.map((question,i)=>({id:'Q'+(i+1),question,answer:'已讨论。'}));
+ cp.experiment={type:'paired-values',metric:'误差',unit:'%',better:'lower',batches:[
+  {id:'fold-A',rows:[{id:'s1',baseline:17,candidate:12}]}
+ ]};
+ const seed=await post('/api/save',{id:researchId,goal:'误差比较',papers:[],cp});
+ assert.equal(seed.code,200);
+ latest=seed.data;
+ await toolTurn('record_research_note',{judgement:'现有规模只作探索',counterevidence:'单个样本',next:'扩大外部验证'},'当前结论有哪些边界？');
+ const visible=memoryCalls[0].tools.map(t=>t.function.name);
+ assert(visible.includes('yanxu_describe_tool')&&visible.includes('yanxu_use_tool'));
+ assert(!visible.includes('yanxu_put_widget')&&!visible.includes('yanxu_submit_python_job'));
+ const note=latest.cp.researchNotes.at(-1);
+ const oldHost=latest.hostSessions.director;
+ memoryCalls.length=0;nextTool='project_state';nextArgs={paired:{batch:'fold-A',sample:'s1'}};
+ const changed=await post('/api/run',{...b,id:latest.id,serial:latest.serial,op:randomUUID(),model:{...model,model:'alternate'},question:'先前的验证条件和第一行是什么？'});
+ assert.equal(changed.code,200,changed.data.error);assert.notEqual(changed.data.hostSessions.director,oldHost);
+ const context=JSON.parse(memoryCalls[0].messages.at(-1).content);
+ assert(context.researchMemory.researcherIndex.some(row=>row.question.includes(marker)));
+ assert.equal(context.researchMemory.latest.ref,note);
+ const receipt=changed.data.cp.discussionLog.at(-1).supplied.find(ref=>ref.startsWith('X:paired-input/'));
+ assert.equal(changed.data.cp.archivedEvidence[receipt].data.rows[0].candidate,12);
+ const branch=await post('/api/save',{id:randomUUID(),continueFrom:researchId,goal:'继续比较',papers:[],cp:createWorkflow({experiment:null}).snapshot()});
+ assert.equal(branch.code,200);latest=branch.data;
+ assert.equal(latest.cp.experiment,null);
+ memoryCalls.length=0;
+ await toolTurn('search_discussion',{scope:'prior',query:'Q2'},'此前的独立验证集是哪个？');
+ const carried=JSON.parse(memoryCalls[0].messages.at(-1).content).researchMemory.priorDiscussion;
+ assert(carried.questions.some(row=>row.question.includes(marker)));
+ assert.equal(carried.latest.judgement,'现有规模只作探索');
+ assert(memoryCalls.some(body=>body.messages.some(m=>m.role==='tool'&&m.content.includes(marker))));
+ console.log('通过 · 换模交接早期验证约束与判断，原批次输入可按对象回读，接续会话可搜原讨论。');
+ // Let the knowledge supervisor hold the first handoff while the same chat
+ // reads a second public PDF. No save instruction or explicit batch request.
+ const ids=['auto-public-a','auto-public-b'];
+ const third='auto-public-c';
+ const candidates=await Promise.all([...ids,third].map(async id=>{
+  const pdf='https://openreview.net/pdf?id='+id;
+  const original=await storeOriginal(home,Buffer.from(calibrationPdf(['Calibration '+id,'Reference '+id])));
+  return {id,title:'Calibration '+id,url:'https://openreview.net/forum?id='+id,source:'OpenAlex',pdf,openedPdf:{original,pdf}};
+ }));
+ const earlier={key:'private',title:'暂不登记的项目记录',status:'pending',error:'旧任务暂停'};
+ const freshReading=await post('/api/save',{id:randomUUID(),goal:'核对校准记录',
+  papers:[{...paper,id:earlier.key,title:earlier.title}],cp:{...createWorkflow({experiment:null}).snapshot(),
+   paperCandidates:candidates,paperQueue:[earlier]}});
+ assert.equal(freshReading.code,200,freshReading.data.error);
+ latest=freshReading.data;
+ try{
+  await toolTurn('read_paper',{key:ids[0]},'第一篇的校准条件是什么？');
+  assert.equal(latest.cp.pendingReadings.length,1);
+  for(let i=0;i<200&&!autoReading.classifications.length;i++)await new Promise(r=>setTimeout(r,100));
+  assert.deepEqual(autoReading.classifications,[ids[0]]);
+  await toolTurn('read_paper',{key:ids[1]},'另一篇有什么不同？');
+  assert.equal(latest.paperBatch.state,'running');
+  assert.equal(latest.cp.pendingReadings.length,2);
+ }finally{autoReading.release.resolve();}
+ for(let i=0;i<250;i++){
+  latest=await(await fetch(origin+'/api/project?id='+latest.id)).json();
+  if(latest.paperBatch?.state==='finished'&&latest.cp.readingRuns?.length===2)break;
+  await new Promise(r=>setTimeout(r,100));
+ }
+ assert.deepEqual(autoReading.reads,ids);
+ assert.deepEqual(autoReading.classifications,ids);
+ assert.equal(latest.cp.pendingReadings.length,0,latest.paperBatch.stage);
+ assert.equal(latest.cp.discussionLog.length,2);
+ assert.deepEqual(latest.cp.paperQueue[0],earlier);
+ assert.deepEqual(latest.cp.paperQueue.slice(1).map(row=>row.status),['full','full']);
+ assert(latest.cp.readingRuns.every(cp=>cp.database.orders.some(o=>o.id==='K1'&&o.status==='accepted')));
+ await toolTurn('read_paper',{key:third},'再看看第三份观测的边界。');
+ for(let i=0;i<200;i++){
+  latest=await(await fetch(origin+'/api/project?id='+latest.id)).json();
+  if(latest.paperBatch?.state==='failed')break;
+  await new Promise(r=>setTimeout(r,100));
+ }
+ assert.equal(latest.paperBatch.state,'failed');
+ assert.match(latest.paperBatch.stage,/合成分类暂缺/);
+ assert.equal(latest.cp.pendingReadings[0].paper.id,third);
+ assert.match(latest.cp.paperQueue.at(-1).error,/合成分类暂缺/);
+ await toolTurn('import_paper',{key:third},'接续第三份观测的登记。');
+ assert.deepEqual(autoReading.reads,[...ids,third]);
+ assert.deepEqual(autoReading.classifications,[...ids,third,third]);
+ assert.equal(latest.paperBatch.state,'finished');
+ assert.equal(latest.cp.pendingReadings.length,0);
+ assert.deepEqual(latest.cp.paperQueue[0],earlier);
+ console.log('通过 · 两轮公开论文各精读一次，知识主管后台依次归类，旧待办不变，慢岗期间能追问。');
  console.log('通过 · OpenCode 原生工具调用、模型适配、重放、并发版本检查、服务重启、开放委托双岗并行、同事核查、原单中止与原会话续接。');
 }finally{releaseReading();releaseWorkers();await stop();llm.closeAllConnections();llm.close();await rm(home,{recursive:true,force:true});}

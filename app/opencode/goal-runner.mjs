@@ -1,8 +1,11 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import {deliveryAt} from '../workflow/work-mandates.mjs';
 import {goalExecutionScope} from './goal-authority.mjs';
+import {visualSession} from './material-reading.mjs';
 import {WorkbenchError} from './workbench-errors.mjs';
 import {currentWorkAlerts,projectWorkProgress} from '../workflow/work-progress.mjs';
+import '../workflow/model-transport.js';
 
 const empty=()=>({state:'off',objective:'',criterion:'',note:'',updatedAt:null});
 const brief=(text,limit)=>typeof text==='string'?text.trim().slice(0,limit):'';
@@ -10,7 +13,16 @@ const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('h
 const pausedNote='已暂停自动推进。已启动的作业可在实验看板查看或停止。';
 const textField=max=>z.string().trim().min(1).max(max);
 
-export function registerGoalTool(server,cycle,project,manage,refreshBackground){
+// Preserve the same primary connection, without replaying foreground history. A secondary reader is never delegated.
+export function primaryGoalModel(model,id){
+ const {base,token,model:name,protocol,provider,imageInput}=model;
+ const connection={base,token,model:name,protocol,...(typeof provider==='string'?{provider}:{})};
+ if(imageInput?.routing==='auto'&&visualSession(model,id))
+  connection.imageInput={projectId:id,session:imageInput.session,routing:'auto'};
+ return connection;
+}
+
+export function registerGoalTool(server,cycle,project,manage,refreshBackground,hostJobs){
  if(manage&&!cycle){
   server.directorTool('manage_research_goal','研究者在当前发言委托你按目标持续推进、暂停或恢复时调用。start 可附上你从讨论中归纳的 objective。普通科研问题沿用正常对话。',{
    action:z.enum(['start','pause','resume']),objective:textField(600).optional()
@@ -41,44 +53,92 @@ export function registerGoalTool(server,cycle,project,manage,refreshBackground){
    Object.assign(cycle,definition);
   }
   if(args.refs?.some(ref=>!server.supplied.has(ref)))throw Error('先回读对应证据，再登记此次结论。');
-  if(args.decision==='complete'&&completionMode==='evidence'&&!args.refs?.length)
+  if(args.decision==='complete'&&completionMode==='evidence'&&
+     !args.refs?.some(ref=>!/^X:(?:prior|research-note|discussion)\//.test(ref)))
    throw Error('完成证据型目标需要本轮已回读的依据。请将对应引用放入 refs。');
-  if(args.decision==='complete'&&(completionMode==='evidence'||requirementItems?.length)){
-   const selected=requirementItems?requirements.filter(item=>requirementItems.includes(item.item)):requirements;
-   const missing=selected.filter(item=>{
-    const review=project.cp.requirementReviews?.findLast(r=>r.projectId===project.id&&r.revision===revision&&r.item===item.item);
-    return review?.status!=='supported';
-   });
-   if(missing.length)throw Error('当前方向仍有未验收项 '+missing.map(r=>r.item).join('、')+'。按已取得的依据逐项复核，或登记尚缺的部分。');
-  }
-  if(args.decision==='complete'&&args.refs?.length){
+  if(args.decision==='complete'){
    refreshBackground?.();
-   const evidence=project.cp.archivedEvidence||{};
-   const orders=Object.values(evidence).filter(e=>e.origin?.workType==='scientific_draft'&&e.data?.jobId);
-   const requested=project.cp.discussionLog?.find(turn=>turn.id===cycle.source?.turn&&turn.followUp==='pursue_goal');
-   for(const ref of args.refs){
-    const source=evidence[ref]?.origin?.sourceRef||ref;
-    const [kind,projectId,jobId]=source.split('/');
-    const entries=kind==='X:host-job'&&projectId===project.id
-     ?orders.filter(e=>e.data.jobId===jobId)
-     :[evidence[source]].filter(e=>e?.origin?.workType==='scientific_draft');
-    for(const entry of entries){
-     const root=evidence[entry.origin.mandateRef]||entry;
-     const fromGoal=cycle.source?.id&&entry.origin.goalSource?.id===cycle.source.id;
-     if(!fromGoal&&requested?.dispatchRef!==root.ref)continue;
-     // Acceptance already binds the newest successful attempt. Earlier attempts
-     // can also be cited when reporting a comparison across the same mandate.
-     if(root.data.outcome?.state!=='accepted')
-      throw Error('本次目标引用了其委托的实测。请沿 '+root.ref+' 收取实验主管对该尝试的回报并核对原单验收；若交付有缺口可先给阶段判断。');
-    }
-   }
+   // A model can still use tools after reporting completion. Recheck against
+   // the persisted project immediately before releasing the goal.
+   const check=current=>checkDelivery(current,cycle.source,hostJobs,{revision,requirementItems,completionMode,refs:args.refs});
+   check(project);
+   cycle.checkDelivery=check;
   }
   cycle.report={objective,criterion,completionMode,requirementItems,requirementRevision,decision:args.decision,note:args.note,refs:args.refs||[]};
   return {recorded:true,decision:args.decision};
  });
 }
 
-function signals(project){
+function checkDelivery(project,source,hostJobs,{revision,requirementItems,completionMode,refs}){
+ const used=new Set(refs);
+ if(completionMode==='evidence'||requirementItems?.length){
+  const direction=project.cp.researchDirection;
+  if((direction?.revision||1)!==revision)throw Error('验收期间研究方向已变更，请按当前版重新核对。');
+  const requirements=direction?.requirements||[];
+  const selected=requirementItems?requirements.filter(item=>requirementItems.includes(item.item)):requirements;
+  if(requirementItems&&selected.length!==requirementItems.length)throw Error('原方向的验收项已变更，请重新核对。');
+  const missing=selected.filter(item=>{
+   const review=project.cp.requirementReviews?.findLast(r=>r.projectId===project.id&&r.revision===revision&&r.item===item.item);
+   for(const ref of review?.refs||[])used.add(ref);
+   return review?.status!=='supported';
+  });
+  if(missing.length)throw Error('当前方向仍有未验收项 '+missing.map(r=>r.item).join('、')+'。按已取得的依据逐项复核，或登记尚缺的部分。');
+ }
+ checkMandates(project,source,hostJobs,used,completionMode==='evidence'&&requirementItems===undefined);
+}
+
+// The same project may contain independent work. Only follow commissions of
+// this goal, including a first dispatch that preceded creation of its goal ID.
+function checkMandates(project,source,hostJobs,used,wholeGoal){
+ const evidence=project.cp.archivedEvidence||{};
+ const requested=source?.turn&&project.cp.discussionLog?.find(t=>t.id===source.turn&&t.followUp==='pursue_goal');
+ const orders=Object.values(evidence).filter(e=>e?.origin?.workType==='scientific_draft'&&
+  (!e.origin.projectId||e.origin.projectId===project.id));
+ const byRoot=new Map(),commissioned=new Set(),required=new Set();
+ for(const entry of orders){
+  const key=entry.origin.mandateRef||entry.ref;
+  byRoot.set(key,entry);
+  if((source?.id&&entry.origin.goalSource?.id===source.id)||requested?.dispatchRef===entry.ref)commissioned.add(key);
+ }
+ if(!commissioned.size)return;
+ const measurement=step=>hostJobs?.receiptForDraft?.(project.id,step.ref,step.data.stage==='approved'?step.data.jobId:null);
+ // Follow immutable source pointers and both sides of a derived measurement.
+ // The set also bounds traversal of cyclic references from imported records.
+ for(const linked of used){
+  if(typeof linked!=='string')continue;
+  const item=evidence[linked];
+  if(item?.origin?.sourceRef)used.add(item.origin.sourceRef);
+  if(item?.kind==='measurement'){
+   for(const side of [item.data?.left,item.data?.right])if(side?.evidenceRef)used.add(side.evidenceRef);
+  }
+  const [kind,id,jobId,attempt]=linked.split('/');
+  const receipt=kind==='X:host-job'&&id===project.id;
+  for(const entry of orders){
+   if(receipt?entry.data.jobId!==jobId:entry.ref!==linked)continue;
+   const key=entry.origin.mandateRef||entry.ref;
+   if(!commissioned.has(key))continue;
+   const bound=receipt&&measurement(entry);
+   if(!bound||bound.attempt===Number(attempt))required.add(key);
+  }
+ }
+ for(const key of commissioned){
+  const root=evidence[key],latest=byRoot.get(key);
+  // Partial reports can stand on independent evidence. A whole-goal verdict
+  // cannot silently omit its own formal commission by citing a different row.
+  const version=root?.origin.directionRevision;
+  const applicable=version==null||version===(project.cp.researchDirection?.revision||1);
+  if(!required.has(key)&&!(wholeGoal&&applicable&&root?.origin.mandate))continue;
+  if(!root)throw Error('原科研委托无法回查，请核对 '+key+' 后再验收。');
+  const last=measurement(latest);
+  const outcome=last?deliveryAt(root,latest,last).outcome:root.data.outcome;
+  const acceptedStep=outcome?.sourceRef||root.data.deliveryReports?.[outcome?.receiptRef]?.sourceRef||key;
+  if(outcome?.state!=='accepted'||acceptedStep!==latest.ref||
+     (hostJobs?.receiptForDraft&&(!last||last.status!=='succeeded'||last.receiptRef!==outcome.receiptRef)))
+   throw Error('目标的实测委托尚未完成原单验收。请沿 '+key+' 核对最新步骤 '+latest.ref+'，收取原岗回报并验收，或给出阶段判断和缺口。');
+ }
+}
+
+function signals(project,operation){
  const cp=project.cp;
  const orders=(cp.database?.orders||[]).map(o=>[o.id,o.status]);
  const reports=Object.values(cp.archivedEvidence||{}).filter(e=>e?.origin?.execution==='background'&&
@@ -89,10 +149,27 @@ function signals(project){
  const pending=roles.some(r=>['active','waiting'].includes(r.state))||
   Object.values(cp.archivedEvidence||{}).some(e=>e?.origin?.execution==='background'&&['queued','running','issued','stopping'].includes(e.data?.status));
  const readings=(cp.paperQueue||[]).map(r=>[r.key||r.title,r.status]);
- const changes={orders,reports,jobs,alerts:alerts.map(a=>a.id),readings,batch:project.paperBatch?.state||null};
- const progress=digest([changes,cp.phase,Object.keys(cp.archivedEvidence||{}).sort(),cp.requirementReviews?.length,
+ // Recording a summary must never wake its author in a self-sustaining loop.
+ const evidence=Object.keys(cp.archivedEvidence||{}).filter(ref=>!ref.startsWith('X:research-note/')).sort();
+ // Compare the closing snapshot without this cycle's own reviews to the opening
+ // snapshot. Earlier decisions for the same item still belong to that comparison.
+ const reviews=new Map(),externalReviews=new Map();
+ for(const review of cp.requirementReviews||[]){
+  if(review.projectId!==project.id||review.revision!==(cp.researchDirection?.revision||1))continue;
+  const decision=[review.status,[...(review.refs||[])].sort(),review.coverage];
+  reviews.set(review.item,decision);
+  if(operation&&review.operation!==operation)externalReviews.set(review.item,decision);
+ }
+ // Uploaded documents have content-based IDs. A fetched full text can also add
+ // an original to an existing paper. Paired observations may change in place.
+ const materials=(project.papers||[]).map(p=>[p.id,p.original]);
+ const events=digest({orders,reports,jobs,evidence,alerts:alerts.map(a=>a.id),readings,
+  batch:project.paperBatch?.state||null,materials,experiment:cp.experiment??null});
+ const cursor=rows=>digest([events,[...rows].sort(([a],[b])=>a-b)]);
+ const wake=cursor(reviews);
+ const progress=digest([wake,cp.phase,
   cp.database?.experiments?.length,cp.database?.knowledge?.length,cp.commits?.length]);
- return {wake:digest(changes),progress,alerts,pending};
+ return {wake,externalWake:operation?cursor(externalReviews):wake,progress,alerts,pending};
 }
 
 function pauseReason(error){
@@ -106,6 +183,12 @@ function pauseReason(error){
 function scope(project){
  const dir=project.cp.researchDirection;
  return JSON.stringify(dir?[dir.revision||1,dir.mode,dir.limits]:null);
+}
+function inScope(project,row,grant){
+ const direction=project.cp.researchDirection;
+ // Starting a goal and recording its first direction can happen in either order in the same turn.
+ return row.scope===scope(project)||(row.scope==='null'&&direction?.revision===1&&grant.originOperation&&
+  direction.operation===grant.originOperation&&direction.sourceTurn===row.sourceTurn);
 }
 
 export function createGoalRunner({getProject,getGoal,setGoal,isBusy,runCycle,stopCycle}){
@@ -142,14 +225,10 @@ export function createGoalRunner({getProject,getGoal,setGoal,isBusy,runCycle,sto
   if(grants.get(id)!==grant||isBusy(id))return;
   const project=getProject(id),row=read(id);
   if(!project||!row){revoke(id);return;}
-  const direction=project.cp.researchDirection;
-  // Starting a goal and recording its first direction are independent model calls
-  // in the same human turn. Bind that initial scope regardless of call order.
-  if(row.scope==='null'&&direction?.revision===1&&grant.originOperation&&
-     direction.operation===grant.originOperation&&direction.sourceTurn===row.sourceTurn)row.scope=scope(project);
-  if(scope(project)!==row.scope||direction?.mode==='paused'){
+  if(!inScope(project,row,grant)||project.cp.researchDirection?.mode==='paused'){
    revoke(id);save(id,{...row,state:'paused',note:'科研方向或权限已变化。请按当前方向恢复目标。'});return;
   }
+  row.scope=scope(project);
   const before=signals(project);
   if(!grant.force&&row.cursor===before.wake)return;
   grant.force=false;grant.running=true;grant.operation=randomUUID();
@@ -162,7 +241,7 @@ export function createGoalRunner({getProject,getGoal,setGoal,isBusy,runCycle,sto
    return {id,attempt,currentAttempt:job?.attempt,status:job?.status,receiptRef:job?.receiptRef};
   });
   const cycle={preparations,source:{id:row.id,generation:row.generation,turn:row.sourceTurn,...(authority?{directionOperation:authority.operation}:{})},authority,objective:row.objective,criterion:row.criterion,completionMode:row.completionMode,
-   request:row.request,note:row.note,requirementItems:row.requirementItems,requirementRevision:row.requirementRevision,
+   request:row.request,note:row.lastDecision||row.note,requirementItems:row.requirementItems,requirementRevision:row.requirementRevision,
    alerts:alerts.slice(0,4),alertCount:before.alerts.length,report:null,
    registerDefinition(definition){
     if(grants.get(id)!==grant||grant.operation!==operation||grant.preempted===operation)throw Error('此轮目标已暂停办理。');
@@ -172,20 +251,28 @@ export function createGoalRunner({getProject,getGoal,setGoal,isBusy,runCycle,sto
    save(id,{...row,state:'active',cursor:before.wake,note:'科研负责人正在核对目标与当前进展。'});
    const result=await runCycle({project,model:grant.model,operation:grant.operation,cycle});
    if(grants.get(id)!==grant)return;
-   const after=signals(getProject(id)),decision=cycle.report;
+   const current=getProject(id),after=signals(current,operation),decision=cycle.report;
+   const unseen=after.externalWake!==before.wake;
    let state={wait:'waiting',complete:'completed',blocked:'blocked',continue:'active'}[decision?.decision];
    let note=decision?.note;
    if(result.partial&&state==='completed'){state='blocked';note='本轮答复的证据尚需核实，目标仍待验收。';}
    if(state==='completed'&&decision.completionMode==='text'&&!result.deliveredText){state='blocked';note='本轮尚未交付文字成果，目标仍待验收。';}
-   if(state==='waiting'&&!after.pending&&!result.dispatched&&after.wake===before.wake){
+   if(state==='completed'){
+    if(result.dispatched){state='waiting';note='本轮又派发了委托，等候岗位交回。';}
+    else try{cycle.checkDelivery?.(current);}
+    catch(error){state=after.pending?'waiting':'blocked';note=brief(error.message,700);}
+   }
+   if(state==='waiting'&&!after.pending&&!result.dispatched&&!unseen){
     state='blocked';note='当前没有在办工单可回传进展。'+(note||'');
    }
    if(!state&&!result.dispatched){state='blocked';note='负责人尚未登记下一步或完成判断，可恢复目标继续。';}
-   const next={...row,alertsSeen:before.alerts.map(a=>digest(a.id)),lastOperation:grant.operation,evidenceRefs:decision?.refs||[],cursor:before.wake,state:state||'waiting',objective:decision?.objective||cycle.objective,
+   // A concurrent return needs exactly one fresh inspection, even if an own
+   // correction restored the previous status of the same item.
+   const next={...row,alertsSeen:before.alerts.map(a=>digest(a.id)),lastOperation:grant.operation,lastDecision:brief(note||row.lastDecision,700),evidenceRefs:decision?.refs||[],cursor:unseen?null:after.wake,state:state||'waiting',objective:decision?.objective||cycle.objective,
     criterion:decision?.criterion||cycle.criterion,completionMode:decision?.completionMode||cycle.completionMode,requirementItems:cycle.requirementItems,
     requirementRevision:cycle.requirementRevision,note:note||(result.dispatched?'已派单，等候岗位交回。':'本轮已结束，等候新的工单进展。')};
    if(state==='active'){
-    grant.force=after.progress!==before.progress;
+    grant.force=unseen||after.progress!==before.progress;
     if(!grant.force){next.state='blocked';next.note='本轮没有新增证据或工单进展。'+next.note;}
    }
    if(state==='completed')grants.delete(id);
@@ -208,14 +295,26 @@ export function createGoalRunner({getProject,getGoal,setGoal,isBusy,runCycle,sto
    if(old&&!['paused','completed'].includes(old.state))save(id,{...old,state:'paused',note:pausedNote});
    return status(id);
   }
-  if(!model?.token?.trim?.()||!model.model?.trim?.()||!model.base?.trim?.())throw new WorkbenchError('invalid_request','自动推进需要当前模型连接。');
+  if(!model?.token?.trim?.()||/[\r\n]/.test(model.token)||!model.model?.trim?.()||!model.base?.trim?.())throw new WorkbenchError('invalid_request','自动推进需要当前模型连接。');
+  try{globalThis.ResearchModelTransport.endpointFor(model.base,model.protocol);}
+  catch(error){throw new WorkbenchError('invalid_request',error.message);}
   if(objective!==undefined&&(action!=='start'||typeof objective!=='string'||!objective.trim()||objective.length>2000||objective.includes(model.token)))
    throw new WorkbenchError('invalid_request','请提供有效的研究方向。');
   if(project.cp.researchDirection?.mode==='paused')throw new WorkbenchError('forbidden','当前研究方向已暂停，请先在对话中恢复。');
   if(action==='resume'&&(!old||old.state==='completed'))throw new WorkbenchError('invalid_request','当前没有可恢复的目标。');
   const prior=grants.get(id);
-  if(prior&&action==='resume'&&old?.state==='blocked'){
-   prior.force=true;save(id,{...old,state:'active',note:'正在重新核对阻塞条件。'});schedule(id);return status(id);
+  if(prior&&action==='resume'){
+   if(!inScope(project,old,prior))throw new WorkbenchError('stale_project','研究方向或权限已变化。请先暂停目标，核对当前方向后再恢复。');
+   // A running cycle keeps its original model object. Waiting goals still need a real wake event.
+   const next=primaryGoalModel(model,id);
+   if(!prior.model.imageInput)delete next.imageInput;
+   if(old.state==='blocked'){
+    save(id,{...old,state:'active',note:'正在重新核对阻塞条件。'});
+    prior.force=true;
+   }
+   prior.model=next;
+   if(old.state==='blocked')schedule(id);
+   return status(id);
   }
   if(prior&&(!objective||objective.trim()===old?.request||(source&&old.sourceTurn===source.turn&&objective.trim()===old.controlObjective)))return status(id);
   const lastUser=project.cp.discussionLog?.findLast(t=>!t.actor||t.actor==='researcher');
@@ -226,7 +325,7 @@ export function createGoalRunner({getProject,getGoal,setGoal,isBusy,runCycle,sto
    ...(source?.preparation?{preparations:[source.preparation]}:{}),controlObjective:objective?.trim()||null,objective:brief(objective||request,2000),criterion:'',
    sourceTurn:source?.turn||(objective?null:project.cp.researchDirection?.sourceTurn||lastUser?.id||null)};
   save(id,{...base,generation:base.generation+1,state:'active',scope:scope(project),note:'等待科研负责人接手。'});
-  grants.set(id,{originOperation:action==='start'?source?.operation:undefined,model:{base:model.base,token:model.token,model:model.model,protocol:model.protocol},force:true});
+  grants.set(id,{originOperation:action==='start'?source?.operation:undefined,model:primaryGoalModel(model,id),force:true});
   schedule(id);return status(id);
  }
  // A tool may continue its originating turn. Only an explicit goal action can

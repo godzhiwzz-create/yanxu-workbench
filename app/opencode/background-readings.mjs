@@ -1,5 +1,6 @@
 // The researcher can lend the local host a model connection for the exact attempts
 // authorized in one conversation. Grants, credentials and timers never enter storage.
+import {reviewableReceipt} from '../workflow/work-mandates.mjs';
 import {allowsResultDelivery,needsResultReading} from '../workflow/plan-dispatch.mjs';
 import {WorkbenchError} from './workbench-errors.mjs';
 import {interpretJobReceipt} from './job-interpretation.mjs';
@@ -54,7 +55,9 @@ export function createBackgroundReadings({getProject,hostJobs,delegations,interp
    grant.draftRef=null;return;
   }
   if(data.stage==='approved'&&data.jobId){
-   for(const decision of hostJobs.decisionsForOperation(grant.id,grant.operation))
+   const approval=hostJobs.draftApproval?.(grant.id,grant.draftRef);
+   if(approval)capture(grant,{...approval,action:'run'});
+   else for(const decision of hostJobs.decisionsForOperation(grant.id,grant.operation))
     if(decision.id===data.jobId&&decision.action==='run')capture(grant,decision);
    grant.draftRef=null;return;
   }
@@ -72,10 +75,10 @@ export function createBackgroundReadings({getProject,hostJobs,delegations,interp
      if(signal.aborted)return;
      const project=getProject(grant.id),turn=originalTurn(project,grant.operation);
      if(!turn){withdraw(grant);return;}
-     const item=hostJobs.conversationReceipts(grant.id,ticket.id,ticket.attempt)[0];
+     const item=hostJobs.conversationReceipts(grant.id,ticket.id,ticket.attempt).find(item=>item.operation===grant.operation);
      if(!item)continue;
      grant.attempts.delete(ref);
-     if(item.operation!==grant.operation||item.owner!=='experiment'||item.status!=='succeeded'||item.reviewState||
+     if(item.operation!==grant.operation||!reviewableReceipt(item)||item.reviewState||
        !needsResultReading(turn,item,project.cp.archivedEvidence))continue;
      await review(ticket,grant.model,signal);
     }
@@ -100,9 +103,9 @@ export function createBackgroundReadings({getProject,hostJobs,delegations,interp
    if(closed||!hostJobs||!model?.token||!turn)return;
    const grantKey=key(id,operation);
    if(grants.has(grantKey))return;
-   const {token,base,protocol,model:name}=model;
+   const {token,base,provider,protocol,model:name}=model;
    const grant={key:grantKey,id,operation,attempts:new Map(),draftRef:turn.delivery==='background_dispatch'?turn.dispatchRef:null,
-    model:{token,base,protocol,model:name},controller:new AbortController()};
+    model:{token,base,provider,protocol,model:name},controller:new AbortController()};
    if(grant.draftRef)captureDraft(grant);
    else for(const decision of hostJobs.decisionsForOperation(id,operation))capture(grant,decision);
    if(!grant.draftRef&&!grant.attempts.size)return;

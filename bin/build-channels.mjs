@@ -28,9 +28,15 @@ const files=directory=>publicFiles.filter(path=>path.startsWith(directory+'/'));
 try{
  await mkdir(web);
  await writePromptWorkspace(pack);
- if(process.argv.includes('--sync-workflow'))await cp(pack,join(root,'workflow'),{recursive:true});
  await writeBootstrapText(pack,join(stage,'start-team.txt'));
  const zip=join(stage,'codex-prompts.zip');await zipDirectory(pack,zip);
+ if(process.argv.includes('--sync-workflow')){
+  await cp(pack,join(root,'workflow'),{recursive:true});
+  const downloads=join(root,'downloads');
+  await mkdir(downloads,{recursive:true});
+  await cp(join(stage,'start-team.txt'),join(downloads,'yanxu-start.txt'));
+  await cp(zip,join(downloads,'yanxu-workflow.zip'));
+ }
  await cp(zip,join(web,'codex-prompts.zip'));await cp(zip,join(web,'research-team.zip'));await copyPublicFile('LICENSE',join(web,'license.txt'));
  const convert=s=>s.replaceAll('.mjs\x27','.js\x27').replaceAll('.mjs"','.js"');
  const workspace=convert(await read('web/index.html'));
@@ -41,6 +47,7 @@ try{
  await copyPublicFile('web/experiment-board.css',join(web,'experiment-board.css'));
  await put(join(web,'experiment-board.js'),convert(await read('web/experiment-board.mjs')));
  await copyPublicFile('web/vault.css',join(web,'vault.css'));
+ await copyPublicFile('web/project-home.css',join(web,'project-home.css'));
  await copyPublicFile('web/chat.css',join(web,'chat.css'));await copyPublicFile('web/style.css',join(web,'style.css'));
  await put(join(web,'research-turn.js'),convert(await read('web/research-turn.mjs')));
  for(const path of files('web/widgets').filter(p=>p.endsWith('.mjs'))){
@@ -51,12 +58,15 @@ try{
  await put(join(web,'answer-actions.js'),convert(await read('web/answer-actions.mjs')));
  await put(join(web,'run-diagnostics.js'),convert(await read('web/run-diagnostics.mjs')));
  await put(join(web,'composer-files.js'),convert(await read('web/composer-files.mjs')));
+ for(const name of ['composer-drafts','paired-import'])
+  await put(join(web,name+'.js'),convert(await read('web/'+name+'.mjs')));
  await put(join(web,'goal-controls.js'),convert(await read('web/goal-controls.mjs')));
  await put(join(web,'preferences.js'),convert(await read('web/preferences.mjs')));
- await put(join(web,'model-profiles.js'),convert(await read('web/model-profiles.mjs')));
- await put(join(web,'model-picker.js'),convert(await read('web/model-picker.mjs')));
+ for(const name of ['model-connections','model-services','model-profiles','model-picker'])
+  await put(join(web,name+'.js'),convert(await read('web/'+name+'.mjs')));
  await put(join(web,'workbench-options.js'),convert(await read('web/workbench-options.mjs')));
- await put(join(web,'session-sidebar.js'),convert(await read('web/session-sidebar.mjs')));
+ for(const name of ['session-sidebar','workspace-navigation','project-home'])
+  await put(join(web,name+'.js'),convert(await read('web/'+name+'.mjs')));
  await put(join(web,'workspace.js'),convert(await read('web/workspace.mjs')));
  for(const path of files('app/workflow')){
   if(!/\.(mjs|js|md)$/.test(path))continue;

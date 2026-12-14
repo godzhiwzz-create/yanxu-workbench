@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {collectPanelItems,panelBucket,panelPlacement} from '../web/widgets/work-panel.mjs';
 import {tablePreview} from '../web/widgets/table-preview.mjs';
-import {taskWidgets} from '../web/widgets/tasks.mjs';
+import {historyStatus,livePaperLabel,paperQueueStatus,taskWidgets,turnHistory} from '../web/widgets/tasks.mjs';
+import {environmentApproval,environmentCard,environmentWidgets} from '../web/widgets/environment.mjs';
+import {environmentBoardOrder} from '../app/workflow/experiment-board.mjs';
 import {applyWidgetChange} from '../app/workflow/widgets.mjs';
 
 const project={id:'project-a',cp:{outputs:{},paperQueue:[{title:'First',status:'pending'}]}};
@@ -31,6 +33,191 @@ assert.throws(()=>applyWidgetChange(cards,{...put,state:'unknown'}));
 const unrelated=collectPanelItems([{id:'new-module',select:()=>[{id:'raw',title:'其他来源'}]}],context,errors);
 assert.equal([...unrelated.values()][0].kind,'other');
 console.log('通过 · 工作面板按岗位来源分类、论文清单稳定身份、固定/隐藏/完成与负责人维护接口。');
+
+{
+ const session={id:'A',cp:{}},run={hostId:'A',op:'in-flight'};
+ const paperBatch={operation:run.op,state:'running',step:'queued',requestIds:Array.from({length:17},(_,i)=>'paper:'+i)};
+ const update={op:run.op,paperBatch};
+ assert.equal(livePaperLabel(session,run,update),'排队中 · 17 篇');
+ paperBatch.step='reader';
+ assert.equal(livePaperLabel(session,run,update),'精读中 · 17 篇');
+ assert.equal(livePaperLabel({id:'B',cp:{}},run,update),'');
+ assert.equal(livePaperLabel(session,run,{...update,op:'another'}),'');
+ assert.equal(livePaperLabel(session,run,{op:run.op}),'');
+ for(const change of [{operation:'prior'},{state:'finished'},{requestIds:[]}]){
+  assert.equal(livePaperLabel(session,run,{...update,paperBatch:{...paperBatch,...change}}),'');
+ }
+ session.cp.paperQueue=[{status:'full',title:'已有原文'}];
+ session.paperBatch=paperBatch;
+ assert.equal(livePaperLabel(session,run,update),'','已有持久化进度，不能退回只显示提交数');
+ console.log('通过 · 首次回复前仅显示本轮精读提交数，切换会话、批次结束或已有入库进度时清除。');
+}
+
+{
+ // A submission is visible before any paper has been registered.
+ const papers=Array.from({length:18},(_,i)=>({requestId:'paper:p'+i,title:'论文 '+(i+1),status:'pending'}));
+ const batch={operation:'ask',requestIds:papers.map(row=>row.requestId),state:'running',step:'queued',stage:'已加入精读队列'};
+ const session={id:'reading',cp:{paperQueue:papers},papers:[],paperBatch:batch};
+ const status=()=>paperQueueStatus(session);
+ const queued=status();
+ assert.equal(queued.state,'running');
+ assert.match(queued.title,/排队精读.*0 \/ 18 篇已入库/);
+ assert.equal(queued.pending,18);
+ assert(queued.rows.every(row=>row.queued&&!row.active));
+ assert.equal(taskWidgets.select({project:session,hosted:true})[0].title,queued.title);
+ assert.equal(paperQueueStatus(null),null);
+ assert.equal(paperQueueStatus({id:'another',cp:{paperQueue:[]}}),null);
+
+ Object.assign(batch,{step:'reader',stage:'正在精读论文 4',activeId:papers[3].requestId});
+ papers[0].status='full';
+ Object.assign(papers[1],{status:'abstract',error:'仅有摘要'});
+ papers[2].error='无法取得原文';
+ papers[3].error='上轮超时';
+ const reading=status();
+ assert.deepEqual([reading.full,reading.abstract,reading.pending,reading.issues],[1,1,16,1]);
+ assert.match(reading.title,/正在精读.*2 \/ 18 篇已入库.*仅摘要 1 篇.*1 篇待补/);
+ assert.equal(reading.detail,batch.stage);
+ assert.deepEqual(reading.rows.filter(row=>row.active).map(row=>row.title),['论文 4']);
+ assert.equal(reading.rows[2].error,papers[2].error);
+ batch.step='knowledge';assert.match(status().title,/正在入库/);
+ for(const [state,stopRequested,label] of [['interrupted',true,/已停止/],['interrupted',false,/已中断/],['failed',false,/受阻/],['finished',false,/16 篇未入库/]]){
+  Object.assign(batch,{state,stopRequested,stage:''});
+  const inactive=status();
+  assert.equal(inactive.state,state);
+  assert.match(inactive.title,label);
+  assert(!inactive.rows.some(row=>row.active||row.queued));
+ }
+ for(const row of papers){row.status='full';delete row.error;}
+ Object.assign(batch,{state:'running',step:'summarize_papers'});
+ assert.match(status().title,/正在汇总.*18 \/ 18/);
+ batch.state='finished';
+ assert.match(status().title,/入库完成.*18 \/ 18/);
+ console.log('通过 · 空库可见 18 篇精读排队，区分全文、仅摘要、重试、受阻、主动停止、中断和完成。');
+}
+
+{
+ // Title-only requests and explicit candidates can have identical titles.
+ const prior={operation:'one',paperRequest:['title:同名论文']},next={operation:'two',paperRequest:['paper:second']};
+ const queue=[{title:'同名论文',status:'full'},{title:'同名论文',requestId:'paper:second',status:'pending'},{title:'另批论文',status:'pending'}];
+ const session={id:'A',cp:{paperQueue:queue},paperBatch:{state:'running',operation:next.operation,step:'reader',stage:'精读第二篇',
+  requestIds:next.paperRequest,activeId:'paper:second'}};
+ const all=paperQueueStatus(session),first=paperQueueStatus(session,prior),second=paperQueueStatus(session,next);
+ assert.equal(all.total,3);
+ assert.deepEqual(all.rows.map(row=>row.queued),[false,true,false]);
+ assert.deepEqual([first.state,first.total,first.full,first.detail],['finished',1,1,'']);
+ assert.deepEqual([second.state,second.total,second.pending,second.detail],['running',1,1,'精读第二篇']);
+ assert.equal(second.rows[0].active,true);
+ const repeated={operation:'repeated',paperRequest:next.paperRequest};
+ assert.deepEqual(paperQueueStatus(session,repeated).rows.map(r=>[r.active,r.queued]),[[false,false]]);
+ session.paperBatch.waiting=[repeated];
+ const waiting=paperQueueStatus(session,repeated);
+ assert.match(waiting.title,/已排队精读/);
+ assert.deepEqual(waiting.rows.map(r=>[r.active,r.queued]),[[false,true]]);
+ assert.equal(paperQueueStatus(session,{operation:'old',paperRequest:['paper:missing']}),null);
+ const other=paperQueueStatus({id:'B',cp:{paperQueue:[queue[1]]}});
+ assert.deepEqual([other.state,other.total,other.detail,other.rows[0].active],['pending',1,'',false]);
+ console.log('通过 · 同名论文按提交身份分批显示，切换会话后不沿用旧进度。');
+}
+
+{
+ const citation={stage:'citation_review_failed'},diagnostic={diagnostic:{tool:'verify_citations'}},failed={stage:'tool_failed'};
+ assert.equal(historyStatus([]),'');
+ assert.equal(historyStatus([citation]),'答复引用待核');
+ assert.equal(historyStatus([diagnostic]),'答复引用待核');
+ assert.equal(historyStatus([failed]),'1 次工具异常');
+ assert.equal(historyStatus([citation,failed,diagnostic]),'1 次工具异常 · 答复引用待核');
+ console.log('通过 · 引用待核独立显示，工具异常只统计工具失败。');
+}
+
+{
+ // Queue updates must not block lazy diagnostics or add them a second time.
+ const saved=globalThis.document;
+ class Element extends EventTarget{
+  constructor(tag){super();this.tag=tag;this.dataset={};this.children=[];}
+  append(...nodes){this.children.push(...nodes);}
+ }
+ try{
+  globalThis.document={createElement:tag=>new Element(tag)};
+  const progress=new Element('button');
+  progress.textContent='排队中 · 18 篇';
+  const options={run:'reading',elapsed:'6 秒',progress,populate(history){
+   const info=new Element('section');info.textContent=historyStatus([{stage:'tool_failed'},{stage:'citation_review_failed'}]);
+   history.append(info);
+  }};
+  const history=turnHistory(options),[summary]=history.children;
+  assert.equal(summary.textContent,'研究过程');
+  assert.deepEqual(summary.children.map(el=>el.textContent),['用时 6 秒']);
+  assert.deepEqual(history.children,[summary,progress]);
+  progress.textContent='精读中 2/18';
+  summary.dispatchEvent(new Event('click'));
+  for(const open of [true,false,true]){history.open=open;history.ontoggle();}
+  assert.equal(history.children.length,3);
+  assert.equal(history.children[1].textContent,'精读中 2/18');
+  assert.equal(history.children[2].textContent,'1 次工具异常 · 答复引用待核');
+  const restored=turnHistory({...options,open:true});
+  assert(restored.open);
+  assert.equal(restored.children.length,3);
+  assert.equal(restored.children[0].children.length,1);
+  const diagnosticOnly=turnHistory({...options,elapsed:'',progress:null});
+  assert.equal(diagnosticOnly.children.length,1);
+  diagnosticOnly.open=true;diagnosticOnly.ontoggle();
+  assert.equal(diagnosticOnly.children[1].tag,'section');
+ }finally{if(saved===undefined)delete globalThis.document;else globalThis.document=saved;}
+ console.log('通过 · 折叠研究过程仅标用时，展开和刷新保留实时精读、工具与引用诊断。');
+}
+
+{
+ const held={id:'held',cp:{phase:'role_hold',outputs:{},paperQueue:[{status:'pending'}]}};
+ const calls=[];
+ const items=busy=>[...collectPanelItems([taskWidgets],{
+  project:held,hosted:true,busy,resolveHold:()=>calls.push('resolve'),openSection:section=>calls.push(section)
+ },errors).values()].map(entry=>entry.item);
+ const [papers,waiting]=items(true);
+ assert.equal(waiting.open,undefined);
+ assert.match(waiting.detail,/任务结束后/);
+ papers.open();
+ const [,ready]=items(false);
+ assert.equal(ready.id,waiting.id);
+ ready.open();
+ assert.deepEqual(calls,['library','resolve']);
+ console.log('通过 · 正在办理时可查看论文，待补件卡先提示等待，任务结束后同一张卡恢复提交。');
+}
+
+{
+ // Polling the board can observe a failure while the chat still shows a running job.
+ const running={id:'ENV1',hostJobId:'job-a',hostFingerprint:'spec-a',hostAttempt:2,
+  hostStatus:'running',status:'running',authorization:{},fingerprint:'env-a',spec:{packages:[],torchChannel:'pypi'}};
+ const cached={id:'session-a',serial:5,environmentOrders:[running]};
+ const failed=environmentBoardOrder({...running,status:'blocked',hostStatus:'failed'});
+ const buttons=[],calls=[];
+ const saved=globalThis.document;
+ try{
+  globalThis.document={createElement(tag){
+   const el={dataset:{},childElementCount:0,append(...nodes){this.childElementCount+=nodes.length;}};
+   if(tag==='button')buttons.push(el);
+   return el;
+  }};
+  environmentCard(failed,{busy:false,approve:order=>calls.push(environmentApproval(order,cached))});
+  const retry=buttons.find(b=>b.textContent==='按原范围重试');
+  assert.equal(retry.disabled,false);
+  retry.onclick();
+ }finally{if(saved===undefined)delete globalThis.document;else globalThis.document=saved;}
+ const body={projectId:cached.id,id:'job-a',fingerprint:'spec-a'};
+ assert.deepEqual(calls,[{route:'jobs/retry',body:{...body,expectedAttempt:2}}]);
+ assert.equal(cached.environmentOrders[0].status,'running');
+ const stopped={...failed,hostAttempt:0,status:'interrupted',hostStatus:'stopped',authorization:undefined};
+ assert.deepEqual(environmentApproval(stopped,cached),{route:'jobs/retry',body:{...body,expectedAttempt:0}});
+ const pending={...stopped,status:'awaiting_approval',hostStatus:'awaiting_approval'};
+ assert.deepEqual(environmentApproval(pending,cached),{route:'jobs/approve',body});
+ const legacy=environmentApproval({id:'ENV2',fingerprint:'env-b'},cached);
+ assert.equal(legacy.route,'run');
+ assert.equal(legacy.body.action,'provision_environment');
+ assert.equal(legacy.body.serial,cached.serial);
+ assert.deepEqual(legacy.body.first,{ref:'ENV2',fingerprint:'env-b'});
+ const version=order=>environmentWidgets.select({project:{...cached,environmentOrders:[order]},hosted:true})[0].panel.version;
+ assert.notEqual(version(failed),version({...failed,hostAttempt:3}));
+ console.log('通过 · 看板首次重试沿用展示的失败尝试，未启动即停止、首次批准和旧环境单分别走原有接口。');
+}
 
 assert.deepEqual(tablePreview('id,note\r\na,"a,b"\r\nb,"a""c\nsecond"\r\n',',').rows,[['id','note'],['a','a,b'],['b','a"c\nsecond']]);
 assert.equal(tablePreview('a,b\n1,2,3',','),null);
@@ -167,7 +354,7 @@ console.log('通过 · 会话与看板依据同份委托区分写代码、提交
 // A shared technical step can support two independent mandates. One question,
 // a matching title, or a recycled ID from a restored project cannot bind a job.
 {
- const {mandateWidgets}=await import('../web/widgets/mandates.mjs');
+ const {mandateWidgets,mandateJobs,boundAttempt}=await import('../web/widgets/mandates.mjs');
  const a=delegation('X:delegation/a','experiment','returned');
  a.origin.workType='scientific_draft';
  a.origin.mandate={goal:'核对两种采样的差别',plan:'固定初始噪声，比较八步采样',deliverable:'同一组输入的逐项结果'};
@@ -187,6 +374,28 @@ console.log('通过 · 会话与看板依据同份委托区分写代码、提交
  const measured=snapshot.hostJobs[1];measured.receiptRef='R:'+measured.id;
  a.data.deliveryReports={[measured.receiptRef]:{jobId:measured.id,attempt:1,finding:'同一批输入',gap:'仅一批',nextAction:'审核保真指标'}};
  assert.equal(roots()[0].label,'待负责人验收');assert.equal(roots()[0].gap,'仅一批');
+ // Another turn retries a failed shared job. The old mandate still owns its original report and blocker.
+ const firstRun={draftRef:correction.ref,attempt:1,status:'failed',receiptRef:measured.receiptRef};
+ Object.assign(measured,{attempt:2,status:'running',receiptRef:null,draftAttempts:[firstRun]});
+ assert.equal(roots()[0].label,'运行需要接续','其他发言的重试不应替换原委托的交付');
+ assert.equal(roots()[0].deliveryRef,firstRun.receiptRef);
+ const [scoped]=mandateJobs(roots()[0],[measured]);
+ assert.deepEqual([scoped.attempt,scoped.status,scoped.historical],[1,'failed',true]);
+ assert.equal(boundAttempt(roots(),measured),false,'未被认领的新尝试仍保留独立入口');
+ measured.draftAttempts=[{draftRef:correction.ref,attempt:null,status:null,receiptRef:null}];
+ assert.equal(roots()[0].label,'待核对原单回执');assert.equal(roots()[0].deliveryRef,undefined);
+ Object.assign(measured,{attempt:1,status:'succeeded',receiptRef:firstRun.receiptRef});
+ correction.data.stage='reviewing';
+ assert.equal(roots()[0].label,'正在审阅实验方案');
+ assert.deepEqual(mandateJobs(roots()[0],[measured]),[],'共享清单未获本单放行时，不能借用旧运行结果');
+ correction.data.stage='approved';
+ measured.draftAttempts=[{...firstRun,draftRef:b.ref}];
+ assert.equal(roots()[0].label,'待核对原单回执','索引只给其他稿件放行时，本单不能认领唯一一次尝试');
+ delete measured.draftAttempts;
+ const oldJob=a.data.jobId;
+ a.data.jobId=measured.id;a.data.outcome={state:'needs_work',jobId:measured.id,attempt:1,receiptRef:firstRun.receiptRef,finding:'首次缺少对照'};
+ assert.equal(roots()[0].label,'待实验主管回报','缺少步骤标识的旧回报与决定不能代替同一次实测的新问题');
+ a.data.jobId=oldJob;delete a.data.outcome;
  assert.equal(first.state,'waiting');assert.equal(first.deliverable,a.origin.mandate.deliverable);
  assert.equal(history.state,'history');assert.deepEqual(history.jobIds,[]);
  assert(!roots().some(r=>r.jobIds.includes('J4')||r.environmentIds.includes('ENV2')));
@@ -204,4 +413,52 @@ console.log('通过 · 会话与看板依据同份委托区分写代码、提交
  const p={id:'A',cp:{archivedEvidence:Object.fromEntries([root,peer,foreign].map(e=>[e.ref,e]))}};
  const [order]=experimentBoard(p).mandates;assert.equal(order.owner,'resources');assert.equal(order.kind,'investigation');
  assert.equal(order.state,'delivered');assert.deepEqual(order.reportRefs,[root.ref,peer.ref]);
+}
+
+// A receipt may be under a folded group, delivered again to another question, or waiting for its original turn.
+{
+ const {receiptDeliveryKey}=await import('../web/widgets/job-replies.mjs');
+ const {observeReceiptVisibility}=await import('../web/widgets/receipt-visibility.mjs');
+ const doc=new EventTarget(),observed=new Set(),frames=[],calls=[];
+ let intersect;
+ doc.visibilityState='visible';
+ doc.defaultView={innerWidth:100,innerHeight:100,requestAnimationFrame:fn=>frames.push(fn),IntersectionObserver:class{
+  constructor(fn){intersect=fn;}
+  observe(node){observed.add(node);}
+  unobserve(node){observed.delete(node);}
+ }};
+ const receipts=['first','second','missing'].map(operation=>({
+  receiptRef:'X:host-job/P/shared/1',projectId:'P',operation,timing:{queuedAt:'2026-01-01T00:00:00Z'}
+ }));
+ const slot={dataset:{operation:'first'}},fold={parentElement:slot,dataset:{}};
+ const nodes=receipts.map((item,i)=>{
+  const root=i===0?slot:{dataset:{operation:i===1?'second':undefined}};
+  return {dataset:{deliveryKey:receiptDeliveryKey(item)},isConnected:true,parentElement:i===0?fold:root,
+   folded:i===0,closest(selector){return selector==='.job-replies'?root:this.folded?fold:null;},
+   getBoundingClientRect(){return {left:1,top:1,right:50,bottom:20};}};
+ });
+ const container={querySelectorAll:()=>nodes};
+ const track=observeReceiptVisibility(async item=>{
+  calls.push(item.operation);return {firstVisibleAt:'2026-01-02T00:00:00Z'};
+ },()=>{},doc);
+ track(container,'P',receipts);
+ assert.deepEqual([...observed],[nodes[0],nodes[1]],'只有两处原问题的回执可以登记');
+ async function notify(){
+  intersect([...observed].map(target=>({target,isIntersecting:true,intersectionRect:{width:30,height:10}})));
+  for(const callback of frames.splice(0))callback();
+  await new Promise(resolve=>setImmediate(resolve));
+ }
+ doc.visibilityState='hidden';await notify();assert.deepEqual(calls,[]);
+ doc.visibilityState='visible';doc.dispatchEvent(new Event('visibilitychange'));await notify();
+ assert.deepEqual(calls,['second'],'折叠内容不应登记可见');
+ nodes[0].folded=false;doc.querySelector=()=>({contains:()=>false});await notify();
+ assert.deepEqual(calls,['second'],'设置窗口遮挡时不能登记原问题可见');
+ doc.querySelector=()=>null;doc.dispatchEvent(new Event('close'));
+ for(const callback of frames.splice(0))callback();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(calls,['second','first'],'关闭设置后无需滚动即可确认原问题可见');
+ await notify();
+ assert.deepEqual(calls,['second','first'],'展开原问中的历史回执后独立登记且只登记一次');
+ track(container,'other',receipts);assert.equal(observed.size,0);
+ console.log('通过 · 原问题内的折叠回执在前台展开后登记，复用回执分别确认，项目兜底区和后台标签页不计入。');
 }

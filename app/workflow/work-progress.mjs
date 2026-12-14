@@ -1,6 +1,7 @@
 // The board and the director read the same current work. Each alert identifies one
 // ticket and one obstruction, so another supervisor finishing cannot clear it.
 import {activityExcerpt} from './activity-excerpt.mjs';
+import {deliveryAt,draftJob} from './work-mandates.mjs';
 import {currentPlanRef} from './plan-dispatch.mjs';
 import {handoffReference} from './handoff.mjs';
 
@@ -12,10 +13,12 @@ const stamp=value=>Date.parse(value)||0;
 
 function delegationProgress(project,observe){
  const entries=Object.values(project.cp?.archivedEvidence||{}).filter(e=>e?.kind==='delegation'&&e.data&&e.origin);
- const bySeries=new Map();
+ const bySeries=new Map(),drafts=new Map(),byRef=new Map();
  for(const entry of entries){
   const {origin,ref}=entry;
   if(origin.projectId&&origin.projectId!==project.id)continue;
+  byRef.set(ref,entry);
+  if(origin.workType==='scientific_draft')drafts.set(origin.mandateRef||ref,ref);
   const previous=bySeries.get(origin.series||ref);
   if(!previous||(origin.attempt||0)>=(previous.origin.attempt||0))bySeries.set(origin.series||ref,entry);
  }
@@ -23,6 +26,7 @@ function delegationProgress(project,observe){
   const {role,attempt}=origin,{status,workBlocker,stage}=data;
   const live=['issued','running','queued','stopping'].includes(status);
   const direction=project.cp?.researchDirection;
+  if(!live&&origin.workType==='scientific_draft'&&drafts.get(origin.mandateRef||ref)!==ref)continue;
   if(!live && origin.directionRevision!=null && direction && origin.directionRevision!==direction.revision)continue;
   const at=data.finishedAt||workBlocker?.at||data.draftFinishedAt||data.startedAt||origin.at;
   const record=(state,label,details)=>observe(role,state,ref,label,at,details);
@@ -52,9 +56,12 @@ function delegationProgress(project,observe){
   else if(status==='queued'||status==='issued')record('waiting','已派单，等待岗位办理');
   else if(status==='stopping')record('active','正在停止委托');
   else if(status==='returned'&&origin.workType==='scientific_draft'){
-   const latest=Object.values(data.deliveryReports||{}).at(-1);
-   if(data.outcome?.state==='accepted')observe(role,'done',ref,'实测结果已验收',data.outcome.at);
-   else if(latest)observe(role,'done',ref,'已交回实验结果与限制',latest.at);
+   const root=byRef.get(origin.mandateRef||ref),step=byRef.get(ref);
+   const job=draftJob(step,project.hostJobs?.find(j=>j.id===data.jobId&&(!j.projectId||j.projectId===project.id)));
+   const {report,outcome}=root?deliveryAt(root,step,job):{};
+   if(outcome?.state==='accepted')observe(role,'done',ref,'实测结果已验收',outcome.at);
+   else if(outcome?.state==='needs_work')observe(role,'blocked',ref,'待补充验证',outcome.at);
+   else if(report)observe(role,'done',ref,'已交回实验结果与限制',report.at);
    else record('done',stage==='approved'?'已提交实验代码并获放行':'已交回实验拟案');
   }else if(status==='returned')record('done','已交回岗位意见');
  }

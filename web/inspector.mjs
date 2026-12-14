@@ -163,7 +163,7 @@ export function createInspector(){
   if(hosted&&/^[a-f0-9]{64}$/.test(hash||''))sourceLink(container,'/originals/'+hash+'.pdf'+(page?'#page='+page:''),page?'查看 PDF 第 '+page+' 页':'查看已存 PDF');
   if(hit?.originalNotice)container.append(element('p',hit.originalNotice,'sheet-copy'));
   else if(hosted&&hit?.pdf&&!/^[a-f0-9]{64}$/.test(hash||''))container.append(element('p','此版本缺少可核对的 PDF 原件指纹，可回读已保存的转录。','sheet-copy'));
-  sourceLink(container,hit?.node.source,'论文来源');
+  if(/^https?:\/\//i.test(hit?.node?.source||''))sourceLink(container,hit.node.source,'论文来源');
  }
  function sourcePage(view){
   const meta=titleFor(view.ref),[base,key]=view.ref.split('/'),hit=index.get(base);

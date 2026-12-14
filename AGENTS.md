@@ -25,6 +25,10 @@
 
 ## 作为科研宿主运行时
 
+用户要在 Codex 等现有宿主里搭建科研项目，或发来本项目的 [START.md](START.md) 启动链接时，使用该版本的 `workflow/` 在独立研究目录建立工作区。从研究目录读取规约，按实际可用的独立任务委派。只给问题也能开始。保留源码目录、发行模板和已有研究数据。
+
+### 显式使用 Node 源码桥
+
 进入科研运行模式后，主会话由产品定义的科研负责人对接研究者。接续已有研究时沿用原运行，各岗按需读取共同约定和本岗说明。[科研负责人](app/workflow/roles/director/AGENTS.md) · [跨岗约定](app/workflow/roles/AGENTS.md)
 
 1. 新项目用 `node bin/start.mjs --new "研究问题" --paper "材料路径" --prepare-only` 导入文本，按需重复 `--paper`。把返回的两个路径交给 `node bin/agent.mjs --route --project "清单路径" --run "运行路径"`。以后用同一命令的 `--run` 接续。

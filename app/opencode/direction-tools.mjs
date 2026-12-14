@@ -1,8 +1,9 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
-import {directionModes,jobRequirementOwners,directionRequirement,recordResearchDirection,recordRequirementReview,reviewError} from '../workflow/research-direction.mjs';
+import {directionModes,evidenceContract,jobRequirementOwners,directionRequirement,recordResearchDirection,recordRequirementReview,reviewError} from '../workflow/research-direction.mjs';
 import {artifactMeasurement} from './artifact-measurements.mjs';
 import {jobArtifactEvidence,artifactRows,ArtifactRowError} from './job-artifact-evidence.mjs';
+import {coverageValues} from './structured-artifact-rows.mjs';
 import {shortText} from './tool-server.mjs';
 
 function invalidEvidence(message,next='核对本项目的实际作业回执与交付原件，再选择与该项要求相符的引用。',details={}){
@@ -96,21 +97,33 @@ async function verifyAttemptEvidence({project,hostJobs},server,ref){
 
 async function reviewCoverage({hostJobs,project},criterion,rows){
  const {field,observation,values}=criterion.coverage;
- const read=artifactRows(hostJobs,project),observed=new Set(),seen=new Set(),observations=[];
- for(const {ref,row} of rows){
-  const key=JSON.stringify([ref,row]);
-  if(seen.has(key))continue;
-  seen.add(key);
+ const read=artifactRows(hostJobs,project,rows),observed=new Set(),seen=new Set(),observations=[],mappings=new Map();
+ // Overlapping fragments can cite the same physical row. Pick the same ref on retries.
+ for(const {ref,row,columns={field,observation}} of rows.toSorted((a,b)=>a.ref.localeCompare(b.ref))){
   const source=await read({ref,row});
   if(source.job.status!=='succeeded'||source.job.owner!==jobRequirementOwners[criterion.kind])
    throw invalidEvidence('覆盖证据需要对应岗位的成功作业产物。');
-  if(!Object.hasOwn(source.row,field)||!Object.hasOwn(source.row,observation))throw invalidEvidence('指定行缺少实测键或观测字段。',
-   '从原件核对所指对象及该验收项要求的两个字段，再更正 rows。',{field,observation,row});
-  const member=source.row[field],value=source.row[observation];
+  if(columns.field===columns.observation)throw invalidEvidence('实测键和观测必须取自不同的列。');
+  if((columns.field!==field&&Object.hasOwn(source.row,field))||(columns.observation!==observation&&Object.hasOwn(source.row,observation)))
+   throw invalidEvidence('原件已有验收项指定的字段，不能用另一列覆盖它。');
+  const prior=mappings.get(source.source);
+  if(prior&&(prior.field!==columns.field||prior.observation!==columns.observation))
+   throw invalidEvidence('同一原件的列名映射不一致。','核对原件表头，对同一文件内的记录使用相同的 columns。');
+  mappings.set(source.source,columns);
+  if(!Object.hasOwn(source.row,columns.field)||!Object.hasOwn(source.row,columns.observation))
+   throw invalidEvidence('指定行缺少实测键或观测字段。',
+    '核对原列名。含义相同但名称不同时可在 rows 的每项附 columns:{field:原键列名,observation:原观测列名}。',{field,observation,row});
+  const {member,value}=coverageValues(source,columns,values);
   if(!values.includes(member)||!(Number.isFinite(value)||typeof value==='boolean'))
-   throw invalidEvidence('指定行的键不属于目标范围，或观测不是有限数值、布尔值。',
+   throw invalidEvidence('指定行的键不属于目标范围、有歧义，或观测不是有限数值、布尔值。',
     '从原件选择具有约定键值和有效实测观测的行。',{field,observation,row});
-  observed.add(member);observations.push({ref,row,key:member,value});
+  const key=JSON.stringify([source.source,row]);
+  if(seen.has(key))continue;
+  seen.add(key);
+  const location={};
+  if(source.format==='csv'||columns.field!==field||columns.observation!==observation)location.columns=columns;
+  if(source.format==='csv')location.endLine=source.endLine;
+  observed.add(member);observations.push({ref,row,key:member,value,...location});
  }
  observations.sort((a,b)=>a.ref.localeCompare(b.ref)||a.row.localeCompare(b.row));
  return {field,observation,matched:values.filter(v=>observed.has(v)),missing:values.filter(v=>!observed.has(v)),rows:observations};
@@ -141,7 +154,7 @@ async function assessEvidence(context,server,criterion,status,refs,rows){
    {missing:coverage.missing,field:coverage.field,observation:coverage.observation});
   return coverage;
  }catch(error){
-  if(error instanceof ArtifactRowError)throw invalidEvidence(error.message,'从作业产物核对原件及 JSON 对象行的位置，再更正引用。');
+  if(error instanceof ArtifactRowError)throw invalidEvidence(error.message,'回读对应作业原件，JSON 用对象指针，CSV 用记录起始物理行，再更正引用。');
   throw error;
  }
 }
@@ -149,8 +162,9 @@ async function assessEvidence(context,server,criterion,status,refs,rows){
 export function registerDirectionTools(server,context){
  const {project,question,save}=context;
  const source=()=>({question,projectId:project.id,operation:project.lastRun?.op,sourceTurn:project.lastRun?.pendingTurn?.id});
+ const columnName=z.string().min(1).max(100).regex(/\S/);
  const requirementText=z.string().trim().min(1).max(320);
- server.directorTool('record_direction','在研究者确定或调整研究目标、限制、暂停或恢复时记录本轮决定。可选 requirements 列具体验收要求，文本默认 experiment，资源准备可写 {text,kind:"resource"}，阅读综述可写 {text,kind:"literature",minimumPapers:5}，篇数可省略。目标、约束或要求变更会另立版本；新目标须给出 direction 和 mode。更新当前目标只填变化项，如暂停只传 mode，调整预算只传 limits。需要逐样本覆盖时附 coverage:{field:"seed",values:[1,2,3],observation:"score"}，取实际产物的行字段。普通问答无需更新。proceed 允许推进，prepare 只准备，discuss 只讨论，paused 停止排队及在途作业。',{
+ server.directorTool('record_direction','在研究者确定或调整研究目标、限制、暂停或恢复时记录本轮决定。可选 requirements 列具体验收要求，文本默认 experiment，资源准备可写 {text,kind:"resource"}，阅读综述可写 {text,kind:"literature",minimumPapers:5}，篇数可省略。目标、约束或要求变更会另立版本；新目标须给出 direction 和 mode。更新当前目标只填变化项，如暂停只传 mode，调整预算只传 limits。需要逐样本覆盖时附 coverage:{field:"seed",values:[1,2,3],observation:"score"}，由作业交付含这两列的 JSON 对象行或带表头 CSV。普通问答无需更新。proceed 允许推进，prepare 只准备，discuss 只讨论，paused 停止排队及在途作业。',{
   direction:z.string().trim().min(1).max(1000).optional(),mode:z.enum(directionModes).optional(),limits:z.string().max(1000).optional(),
   requirements:z.array(z.union([requirementText,
    z.strictObject({text:requirementText,kind:z.enum(Object.keys(jobRequirementOwners)),coverage:z.strictObject({
@@ -171,13 +185,16 @@ export function registerDirectionTools(server,context){
    }
   }
   const stopped=context.hostJobs?.applyDirection(project.id,record)||[];
-  return {...record,revision:record.revision||1,stopped};
+  return {...record,revision:record.revision||1,stopped,evidenceContract:evidenceContract(record)};
  });
- server.directorTool('review_direction_requirement','只在复核已登记的方向验收项时调用。revision 和 item 取自 project_state 的 researchDirection。普通讨论、阶段汇报可以直接回答。用本轮回读的本项目作业回执、产物原行或复算 ref，说明它支持什么 finding。证据不齐用 partial 并记 gap；没有依据可只记 gap。旧成果适用于新版时须核对新版，试跑和体检各按实际范围。文献要求用 read_paper 或 read_evidence 实际送读的原段或共享版笔记 ref，同篇去重。有 coverage 时用 rows 指向已回读的 JSON 实测对象行，可跨文件。失败时先按 next 纠正对象、参数或依据，有变化再提交。',{
+ server.directorTool('review_direction_requirement','只在复核已登记的方向验收项时调用。revision 和 item 取自 project_state 的 researchDirection。普通讨论、阶段汇报可以直接回答。用本轮回读的本项目作业回执、产物原行或复算 ref，说明它支持什么 finding。证据不齐用 partial 并记 gap；没有依据可只记 gap。旧成果适用于新版时须核对新版，试跑和体检各按实际范围。文献要求用 read_paper 或 read_evidence 实际送读的原段或共享版笔记 ref，同篇去重。有 coverage 时用 rows 指向本轮已读完整实测行，可跨文件。JSON 用 {ref,row:"/rows/0"}，CSV 用 {ref,row:"L2"}（记录起始物理行，含表头）。同义异名在每行显式附 columns:{field:原键列名,observation:原观测列名}。同轮主动改回旧判断时给新 requestId，expectedReviewVersion 填本项当前 reviewVersion（首次为 0），重送沿用原参数。冲突时以 current 为准。失败时先按 next 纠正对象、参数或依据，有变化再提交。',{
   revision:z.number().int().positive(),item:z.number().int().positive(),status:z.enum(['supported','partial','gap']),
+  requestId:z.string().trim().min(1).max(128).optional(),expectedReviewVersion:z.number().int().nonnegative().optional(),
   finding:z.string().trim().min(1).max(600),gap:z.string().trim().max(500).optional(),refs:z.array(z.string().trim().min(1).max(512)).optional(),
-  rows:z.array(z.strictObject({ref:z.string().trim().min(1).max(512),row:z.string().min(1).max(512)})).max(48).optional()
- },async({revision,item,status,finding,gap='',refs=[],rows=[]})=>{
+  rows:z.array(z.strictObject({ref:z.string().trim().min(1).max(512),row:z.string().min(1).max(512),
+   columns:z.strictObject({field:columnName,observation:columnName}).optional()})).max(48).optional()
+ },async({revision,item,status,finding,gap='',refs=[],rows=[],requestId,expectedReviewVersion})=>{
+  const origin=source();
   const criterion=directionRequirement(project.cp,revision,item);
   if(!question?.trim())throw reviewError('review_turn_conflict','逐项复核需要研究者对话。','保留当前进展，到有效研究对话时再登记。',{retry:'after_state_change'});
   if(status==='supported'&&gap)throw reviewError('review_status_invalid','尚有实质缺口时请登记 partial。','按已读证据登记 partial，保留具体 gap。');
@@ -186,7 +203,7 @@ export function registerDirectionTools(server,context){
   const coverage=await assessEvidence(context,server,criterion,status,refs,rows);
   context.signal?.throwIfAborted();
   const cp=project.cp,previous=cp.requirementReviews;
-  const review=recordRequirementReview(cp,project.id,{revision,item,status,finding,gap,refs,coverage},source());
+  const review=recordRequirementReview(cp,project.id,{revision,item,status,finding,gap,refs,coverage,requestId,expectedReviewVersion},origin);
   if(cp.requirementReviews!==previous){
    try{save();}catch(error){if(previous)cp.requirementReviews=previous;else delete cp.requirementReviews;throw error;}
   }

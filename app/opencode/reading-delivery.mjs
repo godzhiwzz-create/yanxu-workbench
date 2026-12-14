@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { maxPassagesPerCall } from '../workflow/text-readings.mjs';
+import { pendingReading } from './paper-queue.mjs';
 
 const maxReceipts = 16;
 
@@ -16,6 +17,8 @@ function receiptFor(args, result, refs, receiptId, role, storage) {
     refs: refs.slice(0,maxPassagesPerCall), refCount: refs.length
   };
   if (result.edition) receipt.edition = result.edition;
+  if (result.nextArguments) receipt.nextArguments = result.nextArguments;
+  if (result.registration) receipt.draftRunId = result.registration.runId;
   if (result.pages?.length) receipt.pages = result.pages;
   if (args.scopes) receipt.scopes = args.scopes;
   if (result.sections) {
@@ -30,7 +33,9 @@ export function trackReadingDelivery(readPaper, {project,home,save,supplied,read
   let sessionReceipts = [];
   async function inspect({key,pages,scopes,offset,receiptId}) {
     if (pages || scopes || offset) throw Error('查断线回执只需 key 和 view。');
-    const draft = project.cp.pendingReadings?.find(d => d.key === key || d.paper.id === key);
+    const saved = [...(project.cp.detachedReadings || []), ...sessionReceipts];
+    const receipts = saved.filter(row => row.key === key && (!receiptId || row.receiptId === receiptId)).reverse();
+    const draft = pendingReading(project,key,receiptId ? receipts[0]?.draftRunId : undefined);
     const local = project.papers.find(p => p.id === key);
     const candidate = project.cp.paperCandidates?.find(p => p.id === key);
     const original = draft?.paper.original || local?.original || candidate?.openedPdf?.original;
@@ -39,12 +44,11 @@ export function trackReadingDelivery(readPaper, {project,home,save,supplied,read
       try { originalSaved = (await stat(join(home,'originals',original+'.pdf'))).isFile(); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
-    const saved = [...(project.cp.detachedReadings || []), ...sessionReceipts];
     return {
       key, view:'receipt', storage:readingStorage, activeInThisSession:receiptId ? active.get(key) === receiptId : active.has(key),
       originalSaved, draftSaved:Boolean(draft),
-      receipts:saved.filter(row => row.key === key && (!receiptId || row.receiptId === receiptId)).reverse(),
-      next:'用 read_evidence 回读已保存的引用。待归档的精读草稿可用原 key 取回；剩余原段按页或分段接续。'
+      receipts,
+      next:'用 read_evidence 回读引用。精读稿用原 key 取回，可按 draftRunId 查 project_state 的 paperQueue。原段按 nextArguments 接续，保留 pages 或 scopes。'
     };
   }
 

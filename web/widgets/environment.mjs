@@ -3,6 +3,15 @@ const states={
 };
 const hostStates={queued:'已排队，等待可用资源',stopping:'正在停止环境准备',stopped:'环境准备已停止'};
 const stateOf=order=>hostStates[order.hostStatus]||states[order.status]||'等待状态更新';
+const retrying=order=>order.hostStatus==='stopped'||!!order.authorization&&['blocked','interrupted'].includes(order.status);
+
+// The board can have a newer attempt than the chat. Keep the displayed job and attempt together.
+export function environmentApproval(order,{id,serial}){
+ if(!order.hostJobId)return {route:'run',body:{id,serial,action:'provision_environment',op:crypto.randomUUID(),first:{ref:order.id,fingerprint:order.fingerprint}}};
+ const body={projectId:id,id:order.hostJobId,fingerprint:order.hostFingerprint};
+ if(retrying(order))return {route:'jobs/retry',body:{...body,expectedAttempt:order.hostAttempt}};
+ return {route:'jobs/approve',body};
+}
 function element(tag,text){
  const node=document.createElement(tag);node.textContent=text;return node;
 }
@@ -73,7 +82,7 @@ export function environmentCard(order,{busy,approve,stop,stopping=false,canStop=
   const button=element('button',label);button.type='button';button.disabled=disabled;button.dataset.control='environment-'+order.id;button.onclick=callback;controls.append(button);
  }
  if(order.spec&&order.fingerprint&&['awaiting_approval','interrupted','blocked'].includes(order.status)&&approve)
-  action(order.authorization||order.hostStatus==='stopped'?'按原范围重试':'手动安排安装与自检',()=>approve(order.id,order.fingerprint),order.hostJobId?false:busy);
+  action(retrying(order)?'按原范围重试':'手动安排安装与自检',()=>approve(order),order.hostJobId?false:busy);
  else if(order.status==='running'&&(canStop||order.hostJobId))action(stopping?'正在停止…':'停止环境准备',()=>stop(order),stopping);
  if(controls.childElementCount&&order.status!=='running'){
   const manual=element('details','');manual.dataset.section='manual-env-'+order.id;manual.append(element('summary','手动接管'),controls);section.append(manual);
@@ -91,7 +100,7 @@ export const environmentWidgets={
   const orders=(project.environmentOrders||[]).map(order=>environmentOrder?.id===order.id?environmentOrder:order);
   if(environmentOrder&&!orders.some(order=>order.id===environmentOrder.id))orders.push(environmentOrder);
   return orders.filter(order=>(panelReview||order.status!=='ready')&&!mandates.some(m=>m.environmentIds.includes(order.id))).map(order=>({
-   id:order.id,panel:{stage:'experiment',kind:'environment',state:order.status==='ready'?'done':'active',label:'资源主管',version:JSON.stringify([order.updatedAt,order.status,order.hostStatus,order.progress,busy,stopping])},title:'实验环境 · '+order.id,detail:stateOf(order),open:openBoard,
+   id:order.id,panel:{stage:'experiment',kind:'environment',state:order.status==='ready'?'done':'active',label:'资源主管',version:JSON.stringify([order.updatedAt,order.status,order.hostStatus,order.hostJobId,order.hostAttempt,order.hostFingerprint,order.fingerprint,order.progress,busy,stopping])},title:'实验环境 · '+order.id,detail:stateOf(order),open:openBoard,
    renderBody(body){body.append(environmentCard(order,{busy,approve:authorizeEnvironment,canStop:environmentOrder?.id===order.id,stop:stopEnvironment,stopping}));}
   }));
  }

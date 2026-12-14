@@ -1,6 +1,7 @@
 import {directionScope} from './research-direction.mjs';
 // Read-only views over formal workflow checkpoints. Never sends a model request or writes a store.
 import {resourcePreparationSummary} from './preparation-order.mjs';
+import {hardwareView,memoryFacts} from './memory-facts.mjs';
 import {storedPassages,validPassage} from './text-readings.mjs';
 import {boardError,resolveBoardHistory} from './board-history.mjs';
 import {numericReview,reviewedHistoricalNote,reviewedReading,scopedComparisons} from './numeric-evidence.mjs';
@@ -57,7 +58,7 @@ function publicPlan(p,round,fallback,evidence) {
   const id=text(p.id) || 'P'+round, revision=p.revision || null;
   const archive=p.prior?.archive?.experimentId, note=p.prior?.observation;
   return {...fields(p,['question','rationale','support','oppose','uncertain']),
-    id,round,revision,...(p.protocol?{protocol:protocol(p.protocol)}:{}),...(p.localHardware?{localHardware:p.localHardware}:{}),ref:id+(revision?'@'+revision:''),requirements:reqs(p.requirements || fallback),
+    id,round,revision,...(p.protocol?{protocol:protocol(p.protocol)}:{}),...(p.localHardware?{localHardware:hardwareView(p.localHardware)}:{}),ref:id+(revision?'@'+revision:''),requirements:reqs(p.requirements || fallback),
     previousArchive:text(archive), observationRef:note?.id && count(note.revision)?text(note.id)+'@'+note.revision:null,
     expectations:array(p.expectations).map(x=>fields(x,['key','expect'])),evidenceRefs:refs(p.evidenceRefs || p.sourceRefs || p.evidence || evidence)};
 }
@@ -137,7 +138,7 @@ function observation(o) {
 function receipt(r) {
   return {...fields(r,['executor','batch','startedAt','finishedAt','durationMs','timingScope','deviceScope']),
     ...(r.preflightTarget?{preflightTarget:fields(r.preflightTarget,['backend','target','source'])}:{}),
-    device:fields(r.device,['backend','source','runtimeVersion','platform','architecture','cpuModel','totalMemoryBytes'])};
+    device:{...fields(r.device,['backend','source','runtimeVersion','platform','architecture','cpuModel']),...memoryFacts(r.device)}};
 }
 function protocol(p) {
   return p ? {...fields(p,['executor','batch','batchId','metric','unit','better','rowCount','dataSha256','source','iouMin','falsePositiveBudget','boundary']),comparisons:strings(p.comparisons)} : null;
@@ -286,7 +287,7 @@ export function readBoardDetail(input,ref,{at}={}) {
     if(call?.localFacts){
       const f=call.localFacts,v=f.verified;
       kind='preflight_input';
-      data={...(f.localHardware?{localHardware:f.localHardware}:{}),...fields(f,['executor','allowedBatch','backend','saveTarget','networkOrGpuNeeded']),
+      data={...(f.localHardware?{localHardware:hardwareView(f.localHardware)}:{}),...fields(f,['executor','allowedBatch','backend','saveTarget','networkOrGpuNeeded']),
         verified:{...fields(v,['ready','batch','objectCount','metric','unit','better','dataSha256','backgroundCount','iouMin','falsePositiveBudget']),
           ...(Array.isArray(v?.candidateIds)?{candidateIds:strings(v.candidateIds)}:{}),...(Array.isArray(v?.errors)?{errors:strings(v.errors)}:{})}};
     }
@@ -320,7 +321,7 @@ export function readBoardDetail(input,ref,{at}={}) {
     else if (part==='requirements') {kind='requirements';data=reqs(order.requirements);}
     else if(part==='device'&&order.to==='resources'&&order.report?.device){
       const device=order.report.device;
-      kind='resource_facts';data=fields(device,['capturedAt','target','platform','osRelease','architecture','cpuModel','logicalCpus','parallelism','totalMemoryBytes','freeMemoryBytes','workspaceDiskFreeBytes','executionBoundary','limit']);
+      kind='resource_facts';data={...fields(device,['capturedAt','target','platform','osRelease','architecture','cpuModel','logicalCpus','parallelism','workspaceDiskFreeBytes','executionBoundary','limit']),...memoryFacts(device)};
       if(device.graphics)data.graphics={source:text(device.graphics.source),
         devices:Array.isArray(device.graphics.devices)?device.graphics.devices.map(gpu=>fields(gpu,['model','cores','memory','memoryType','totalMiB','freeMiB','driverVersion'])):null};
       if(device.implementation)data.implementation=fields(device.implementation,['executor','available','file','sha256']);

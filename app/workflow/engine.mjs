@@ -1,6 +1,8 @@
 import {canConsult,consultHandoff,handoffSources,handoffReference} from './handoff.mjs';
 import {directionScope} from './research-direction.mjs';
 import {roles} from './roles.mjs';
+import {memoryPreview,recentDiscussion} from './research-memory.mjs';
+import {hardwareView} from './memory-facts.mjs';
 import {returnQuestions,freezeReturnCriteria,resourceReturns,measuredRequirement,measuredSummary,measuredBoundary,pairedCountConflict} from './measurements.mjs';
 import {experimentAdapter} from './adapters/index.mjs';
 import {openDesk} from './desks.mjs';
@@ -200,6 +202,13 @@ export function createWorkflow({checkpoint=null,model,invoke=callRole,onCheckpoi
     activePhase==='review' && out.review?.accept===false ? out.review : null;
    let deferred;
    async function ask(role,task,input,validate){
+    // Old frozen plans and receipts keep their original bytes. Interpret them only for this role.
+    if(input.localHardware)input={...input,localHardware:hardwareView(input.localHardware)};
+    for(const field of ['previousPlan','preRegistered','localFacts']){
+     const record=input[field];
+     if(record?.localHardware)input={...input,[field]:{...record,localHardware:hardwareView(record.localHardware)}};
+    }
+    if(input.executionReceipt?.device)input={...input,executionReceipt:{...input.executionReceipt,device:hardwareView(input.executionReceipt.device)}};
     if(draft.researchDirection&&['director','experiment','resources'].includes(role))
      input={...input,researchDirection:directionScope(draft)};
     if(resuming){
@@ -326,8 +335,9 @@ export function createWorkflow({checkpoint=null,model,invoke=callRole,onCheckpoi
      draft.goal=draft.goal || goal?.trim() || adapter.goal;
      if(library && !draft.intakeLibrary)draft.intakeLibrary=clone(library);
      const {read,reused,coverage,articles}=await readWithLibrary(materials,draft.intakeLibrary,input=>{
-      const recent=(draft.discussionLog||[]).slice(-2).map(turn=>({question:turn.question.slice(0,450),answer:turn.answer.slice(0,650)}));
-      return ask("director","read",recent.length?{...input,recentDiscussion:recent}:input);
+      const recent=recentDiscussion(draft).map(turn=>({question:turn.question.slice(0,450),answer:turn.answer.slice(0,650)}));
+      const memory=memoryPreview(draft);
+      return ask("director","read",{...input,...(recent.length?{recentDiscussion:recent}:{}),...(memory?{researchMemory:memory}:{})});
      },draft.goal,(task,input)=>ask("director",task,input));
      for(const note of read.notes){
       const index=materials.findIndex(p=>p.id===note.id),source=materials[index];

@@ -2,11 +2,13 @@
 // Routing comes from the issued order. A model supplies only the work product.
 import {handoffNote,handoffSources} from './handoff.mjs';
 import {directionScope} from './research-direction.mjs';
+import {recentDiscussion} from './research-memory.mjs';
 import {pairedReplayScript} from './adapters/paired-values.mjs';
+import {hardwareView,memoryFacts} from './memory-facts.mjs';
 
 export function resourcePreparationSummary(device={}){
  const facts=[device.target,device.cpuModel,device.logicalCpus?device.logicalCpus+' 个逻辑核':null,
-  device.freeMemoryBytes?('可用内存 '+(device.freeMemoryBytes/2**30).toFixed(1)+' GiB'):null,
+  memoryFacts(device).memorySummary,
   device.implementation?.available?'已找到 '+device.implementation.executor+' 执行器':null].filter(Boolean);
  return '资源准备核对'+(facts.length?'：'+facts.join('，'):'')+'。'+(device.limit?device.limit+'。':'')+'本单仅准备，未启动实验。';
 }
@@ -31,11 +33,11 @@ export function preparationOrder(order, checkpoint, device, previousBlock, hando
   };
   if (!replay) {
     input.rationale = plan.rationale;
-    input.recentDiscussion = (checkpoint.discussionLog || []).slice(-2).map(turn => ({
+    input.recentDiscussion = recentDiscussion(checkpoint).map(turn => ({
       question: turn.question.slice(0, 400), answer: turn.answer.slice(0, 1400),
     }));
   }
-  if (!experiment) input.device = device;
+  if (!experiment) input.device = hardwareView(device);
   if(handoff?.consultation?.resolved)input.handoffEvidence=handoffSources(checkpoint,handoff.consultation.cited).evidence;
   let task = '依据 device 实测、协议与实验目标核对可用资源、适用后端、需要补查的代码依赖与执行条件。只报告已核事实。返回 JSON {summary}。';
   if (replay) {

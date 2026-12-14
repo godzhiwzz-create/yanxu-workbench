@@ -57,8 +57,15 @@ export function readerArticle(result,input,author='知识主管'){
  if(!article||typeof article.title!=='string'||!article.title.trim()||typeof article.body!=='string'||!article.body.trim())
   throw Error(author+'未交付 '+input.id+' 的读者笔记');
  const keys=new Set(input.evidence.map(r=>r.key));
- const refs=[...new Set([...article.body.matchAll(/\[\[([^\]\n]+)\]\]/g)].map(m=>m[1]))];
- if(!refs.length||refs.some(ref=>!keys.has(ref)))throw Error(input.id+' 的读者笔记须引用实际供读的证据范围');
+ const refs=[...new Set([...article.body.matchAll(/\[\[([^\]\n]*)\]\]/g)].map(m=>m[1]))];
+ const invalid=refs.filter(ref=>!keys.has(ref));
+ if(!refs.length||invalid.length){
+  const error=Error(input.id+' 的读者笔记须引用实际供读的证据范围。'+
+   (invalid.length?'正文有 '+invalid.length+' 个无效引用标记。':'正文缺少双括号引用。'));
+  // Send bounded diagnostics to the same reader only. Keep model text out of the saved queue error.
+  error.invalidMarkers=invalid.slice(0,8).map(ref=>'[['+ref.slice(0,96)+']]');
+  throw error;
+ }
  if(input.correctionReview?.articleAffected?.some(key=>!refs.includes(key)))throw Error(input.id+' 的修订笔记须标出原稿受勘误影响的证据段。');
  const review=numericReview(input.sourceComparisons,refs);
  checkNumericClaims([article.title,article.body],review.comparisons);

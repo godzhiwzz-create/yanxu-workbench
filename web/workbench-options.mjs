@@ -8,7 +8,7 @@ const options={
  catalog:{label:'打开知识库时显示',choices:[['all','全部论文'],['saved','已收藏']]}
 };
 export function createWorkbenchOptions(){
- const values={};
+ const values={},saved={};
  function apply(key,value){
   values[key]=value;
   if(key==='theme')document.documentElement.dataset.theme=value;
@@ -17,28 +17,37 @@ export function createWorkbenchOptions(){
  }
  function reload(){
   for(const [key,{choices}] of Object.entries(options)){
-   let stored;try{stored=localStorage.getItem('yanxu.preference.'+key);}catch{}
-   apply(key,choices.some(([value])=>value===stored)?stored:choices[0][0]);
+   let stored;try{stored=localStorage.getItem('yanxu.preference.'+key);}catch{if(key in values)continue;}
+   const next=choices.some(([value])=>value===stored)?stored:choices[0][0];
+   // A change to another preference in a second tab must not discard a page-only choice.
+   if(saved[key]===next)continue;
+   saved[key]=next;apply(key,next);
   }
  }
  reload();
+ function update(key,value,remove=false){
+  apply(key,value);
+  try{
+   if(remove)localStorage.removeItem('yanxu.preference.'+key);
+   else localStorage.setItem('yanxu.preference.'+key,value);
+   saved[key]=value;
+  }catch{/* Keep the local choice and show the discrepancy beside the control. */}
+ }
+ const temporary=key=>values[key]!==saved[key];
  function field(key){
   const {label,choices}=options[key];
-  return {label,choices,value:()=>values[key],change:value=>{
-   if(!choices.some(([v])=>v===value))return;
-   apply(key,value);
-   try{localStorage.setItem('yanxu.preference.'+key,value);}catch{}
-  }};
+  return {label,choices,value:()=>values[key],
+   notice:()=>temporary(key)?'浏览器未能保存此项更改，仅在当前页面生效。':'',
+   change:value=>{if(choices.some(([v])=>v===value))update(key,value);}};
  }
  function reset(){
-  for(const [key,{choices}] of Object.entries(options)){
-   apply(key,choices[0][0]);try{localStorage.removeItem('yanxu.preference.'+key);}catch{}
-  }
+  for(const [key,{choices}] of Object.entries(options))update(key,choices[0][0],true);
  }
  return {reload,get:key=>values[key],appearance:{id:'appearance',page:'appearancePreferences',label:'显示',fields:[field('theme'),field('font'),field('fontSize')]},general:{id:'general',label:'输入',fields:[field('sendKey')]},
   experiment:{id:'experiments',label:'通知',fields:[field('goalNotice')]},
   knowledge:{id:'knowledge',label:'知识库',fields:[field('catalog')]},
-  defaults:{id:'defaults',label:'默认值',fields:[{label:'本页偏好',actionLabel:'恢复默认',action:reset}]}};
+  defaults:{id:'defaults',label:'默认值',fields:[{label:'通用与外观偏好',actionLabel:'恢复默认',action:reset,
+   notice:()=>Object.keys(options).some(temporary)?'部分偏好仅在当前页面生效，刷新后将使用上次保存的设置。':''}]}};
 
 }
 export function sendsMessage(event,mode){

@@ -136,7 +136,7 @@ export function createWorkbenchHttp({home,web,store,runs,getOrigin,hostJobs,form
   },
   getReplyFeedback:({url})=>store.getFeedback(projectId(url.searchParams.get('id'))),
   setReplyFeedback:({body})=>store.setFeedback(projectId(body.id),body.turnId,body.rating),
-  readLibrary:({url})=>workbenchLibrary({ref:url.searchParams.get('ref'),scope:url.searchParams.get('scope'),store,home}),
+  readLibrary:({url})=>workbenchLibrary({ref:url.searchParams.get('ref'),scope:url.searchParams.get('scope'),store,home,hostJobs}),
   getResearchGoal:({url})=>runs.goalStatus(owner(url.searchParams.get('id'))),
   controlResearchGoal:({body})=>{
    if(Object.keys(body).some(k=>!['id','action','model','objective'].includes(k)))
@@ -165,7 +165,7 @@ export function createWorkbenchHttp({home,web,store,runs,getOrigin,hostJobs,form
    const id=randomUUID();
    const restored=await unpack(home,body,p=>store.validate({...p,id}));
    const project={id,goal:restored.goal,papers:restored.papers,cp:forkResearch(restored.cp,id)};
-   store.persistProject(project,undefined,restoreResearchGoal(restored.researchGoal));
+   store.persistProject(project,undefined,restoreResearchGoal(restored.researchGoal),restored.readingHistory);
    return project;
   },
   saveProject:({body})=>runs.saveProject(body),

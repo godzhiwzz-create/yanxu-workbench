@@ -7,6 +7,7 @@ import {reviewedHistoricalNote,scopedComparisons} from './numeric-evidence.mjs';
 import {externalPaperRefs,findReaderNode} from './vault.mjs';
 import {projectBoard,readBoardDetail} from './board.mjs';
 import {callRole} from './model.mjs';
+import {memoryPreview,recentDiscussion} from './research-memory.mjs';
 
 function directoryFor(board,checkpoint,question,focus=[]) {
   const directory=new Map(), bodies=new Map();
@@ -55,6 +56,10 @@ function directoryFor(board,checkpoint,question,focus=[]) {
     return {ref:'X:discussion/'+id,id,label:turn.question.slice(0,160),score:namedTurns.has(id)?1000:i<log.length-2?tokens.filter(t=>t.length>1&&text.includes(t)).length:0};
   }).filter(t=>t.score>0).sort((a,b)=>b.score-a.score);
   for(const entry of past.slice(0,4))add(entry.ref,entry.label);
+  for(const ref of [...(checkpoint.researchNotes||[]).slice(-4),...(checkpoint.continuation?.refs||[])]){
+    const item=checkpoint.archivedEvidence?.[ref];
+    if(item)add(ref,item.data.title+' · '+(item.data.question||item.data.judgement||'').slice(0,120));
+  }
   if(directory.size<=80)return directory;
   const options=[...directory].map(([ref,label])=>{
     const value=(ref+' '+label).toLowerCase();
@@ -176,7 +181,9 @@ export async function discussResearch(checkpoint,{question,model,invoke=callRole
   const context={...(attachments.length?{userAttachments:attachments}:{}),goal:board.director.goal,phase:board.phase,round:board.round,question:question.trim(),execution:projectExecutionFacts(checkpoint),
     ...(checkpoint.researchDirection?{researchDirection:checkpoint.researchDirection}:{}),
     ...(board.hold?{handoff:board.hold}:{}),...(dispatchView(checkpoint)?{dispatch:dispatchView(checkpoint)}:{}),...(toolLog.length?{toolLog}:{}),currentProposal:board.plans.at(-1)?.question || null, nextQuestion:board.next?.question || null,
-    recent:previous.slice(-2).map(t=>({actor:t.actor||'researcher',question:t.question.slice(0,450),answer:t.answer.slice(0,650)}))};
+    recent:recentDiscussion(checkpoint).map(t=>({actor:t.actor||'researcher',question:t.question.slice(0,450),answer:t.answer.slice(0,650)}))};
+  const memory=memoryPreview(checkpoint);
+  if(memory)context.researchMemory=memory;
   if(widgets&&checkpoint.agentWidgets?.length)context.widgets=widgetDirectory(checkpoint.agentWidgets);
   const editions=[checkpoint,...(checkpoint.readingRuns||[])].flatMap((run,i)=>run.database.knowledge
     .filter(n=>n.questionUnits?.length&&(!focus.length||focus.includes(n.id)))

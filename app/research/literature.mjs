@@ -153,7 +153,8 @@ export async function extractPdf(bytes,signal,cacheForVersion,requestedPages){
    throw error;
   }
   const extent=requestedPages?'仅提取指定页 '+selected.join('、')+'（原件共 '+doc.numPages+' 页）':'检查前 '+selected.length+' / '+doc.numPages+' 页';
-  return {abstract:pages.join('\n\n'),coverage:'从原 PDF 提取文本，'+extent+'；保留原页码，图像及表格版式需对照 PDF。',sourceKind:'PDF 原文文本',...(requestedPages?{extractedPages:selected}:{})};
+  return {abstract:pages.join('\n\n'),coverage:'从原 PDF 提取文本，'+extent+'；保留原页码，图像及表格版式需对照 PDF。',sourceKind:'PDF 原文文本',
+   pageCount:doc.numPages,textPageCount:pages.length,...(requestedPages?{extractedPages:selected}:{})};
  }
  try{return await Promise.race([extract(),cancelled.promise]);}
  catch(error){
@@ -203,7 +204,8 @@ export async function openPaper(item,onPdf,signal,{cached,pageCache,pages,shareD
   }
   try{
    const text=await extractPdf(bytes,downloadSignal,original&&pageCache?(version=>pageCache(original,version)):undefined,pages);
-   return {...meta,...text,pdf,...(original?{original}:{})};
+   const publicFullText=trusted&&urls.includes(pdf)&&!pages&&text.textPageCount===text.pageCount;
+   return {...meta,...text,pdf,...(original?{original}:{}),...(publicFullText?{publicFullText:true}:{})};
   }catch(error){
    signal?.throwIfAborted();
    if(deadline.aborted||error.name==='TimeoutError'){

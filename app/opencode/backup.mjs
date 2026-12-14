@@ -49,20 +49,27 @@ export function restoreResearchGoal(goal){
   throw Error('备份中的目标验收版本无法读取。');
  if(typeof goal.objective!=='string'||!goal.objective.trim()||goal.objective.length>2000||
     typeof goal.criterion!=='string'||goal.criterion.length>600||typeof goal.note!=='string'||goal.note.length>1200||
+    (goal.lastDecision!==undefined&&(typeof goal.lastDecision!=='string'||goal.lastDecision.length>700))||
     (goal.completionMode!==undefined&&!['evidence','text'].includes(goal.completionMode)))
   throw Error('备份中的科研目标无法读取。');
  const completed=goal.state==='completed';
  return {id:randomUUID(),generation:0,state:completed?'completed':'paused',objective:goal.objective,request:goal.objective,
   criterion:goal.criterion,completionMode:goal.completionMode,requirementItems:requirementItems&&[...new Set(requirementItems)].sort((a,b)=>a-b),
-  requirementRevision,note:goal.note,sourceTurn:null,updatedAt:new Date().toISOString()};
+  requirementRevision,note:goal.note,...(goal.lastDecision?{lastDecision:goal.lastDecision}:{}),sourceTurn:null,updatedAt:new Date().toISOString()};
 }
 export async function backup(home,p,goal){
- const project={format:'yanxu-web/1',goal:p.goal,papers:p.papers,cp:p.cp};
+ const project={format:'yanxu-web/1',goal:p.goal,papers:p.papers,cp:p.cp,readingHistory:p.readingHistory};
  if(goal&&goal.state!=='off'){
-  const {state,objective,criterion,completionMode,requirementItems,requirementRevision,note}=goal;
-  project.researchGoal={state,objective,criterion,completionMode,requirementItems,requirementRevision,note};
+  const {state,objective,criterion,completionMode,requirementItems,requirementRevision,note,lastDecision}=goal;
+  project.researchGoal={state,objective,criterion,completionMode,requirementItems,requirementRevision,note,lastDecision};
  }
- const files={'project.json':strToU8(JSON.stringify(project))};let size=files['project.json'].length;
+ // Session affinity belongs to the local runtime. Keep user measurements, including
+ // identically named CSV columns, untouched.
+ const body=JSON.stringify(project,function(key,value){
+  if(key==='sessionScope'&&(this.draftSessionId||this.sessionId||this.draftRef))return;
+  return value;
+ });
+ const files={'project.json':strToU8(body)};let size=files['project.json'].length;
  if(size>cap)throw Error('完整备份超过 256 MiB。');
  for(const hash of hashes(project)){
   checkHash(hash);

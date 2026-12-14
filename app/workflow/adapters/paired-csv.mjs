@@ -1,4 +1,6 @@
-// The first column is an object identifier; commas and escaped quotes may appear
+import {decimalNumber} from './decimal.mjs';
+
+// The id column is an object identifier; commas and escaped quotes may appear
 // inside quoted fields. Identifiers and numbers each occupy a single line.
 function csvFields(line, number) {
   const pattern = /[ \t]*(?:"((?:[^"]|"")*)"[ \t]*|([^",]*))(,|$)/gy;
@@ -10,7 +12,6 @@ function csvFields(line, number) {
     if (!match[3]) return fields;
   }
 }
-const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 export function parsePairedCsv(text) {
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
   while (lines.length && !lines.at(-1).trim()) lines.pop();
@@ -27,8 +28,8 @@ export function parsePairedCsv(text) {
     if (!id || seen.has(id)) throw Error('CSV 第 '+(i+2)+' 行对象 id 为空或重复。');
     seen.add(id);
     function number(field) {
-      const value = Number(row[field]);
-      if (!decimal.test(row[field]) || !Number.isFinite(value)) throw Error('CSV 第 '+(i+2)+' 行 '+field+' 需要有限数值。');
+      const value = decimalNumber(row[field]);
+      if (!Number.isFinite(value)) throw Error('CSV 第 '+(i+2)+' 行 '+field+' 需要能保留原始精度的有限数值。请核对小数位、指数和整数范围。');
       return value;
     }
     return {id,baseline:number('baseline'),candidate:number('candidate')};

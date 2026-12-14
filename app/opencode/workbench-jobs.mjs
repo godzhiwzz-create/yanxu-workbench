@@ -83,11 +83,11 @@ export function decorateProjectJobs(project,hostJobs,{history=false,evidence=tru
  }
  return {...project,hostJobs:jobs,environmentOrders:(project.environmentOrders||[]).map(o=>views.get(o.id)||o),cp:evidence?{...project.cp,archivedEvidence}:project.cp};
 }
-export function approveEnvironmentJob(project,order,hostJobs){
+export function approveEnvironmentJob(project,order,hostJobs,operation){
  const job=order.hostJobId?hostJobs.get(project.id,order.hostJobId):bindEnvironmentJob(project,order,hostJobs);
  const ticket={projectId:project.id,id:job.id,fingerprint:job.fingerprint,expectedAttempt:job.attempt};
  // This legacy request carries no stopped attempt. Only an explicit resume may reopen it.
- const started=['failed','interrupted'].includes(job.status)?hostJobs.retry(ticket):hostJobs.approve(ticket);
+ const started=hostJobs.provisionEnvironment(ticket,operation);
  return environmentView(order,started);
 }
 
@@ -191,7 +191,13 @@ export function registerJobAccess(register,role,roleReads,mediaReads,{project,ho
    }
    return summary(hostJobs.request({projectId:project.id,origin:activeTaskOrigin(project),role,capability,manifest}));
   });
-  register('read_host_job','按本项目作业号或 ENV 编号读进度及历史回执。科研回执的 execution 给出实测环境和运行时，delivery 区分约定附加文件数、已发布数和程序自报生成数。大结果默认返回观测、失败原因和数据表目录。按行取证用 read_job_artifact，有必要时传 fullResult:true 展开原始回执。审定前传 includeManifest:true 查看冻结清单。',{id:shortText,attempt:z.number().int().positive().optional(),includeManifest:z.boolean().optional(),fullResult:z.boolean().optional()},async({id,attempt,includeManifest,fullResult})=>{
+  // Persist the evidence immediately, but only this role's completed response
+  // can justify a later review or computation in the current turn.
+  function deliver(evidence,delivery){
+   keepEvidence(project,save,{[evidence.ref]:evidence});
+   delivery?.afterReply(sent=>{if(sent)roleReads?.add(evidence.ref);});
+  }
+  register('read_host_job','按本项目作业号或 ENV 编号读进度及历史回执。科研回执的 execution 给出实测环境和运行时，delivery 区分约定附加文件数、已发布数和程序自报生成数。大结果默认返回观测、失败原因和数据表目录。按行取证用 read_job_artifact，有必要时传 fullResult:true 展开原始回执。审定前传 includeManifest:true 查看冻结清单。',{id:shortText,attempt:z.number().int().positive().optional(),includeManifest:z.boolean().optional(),fullResult:z.boolean().optional()},async({id,attempt,includeManifest,fullResult},delivery)=>{
    const current=projectJob(id);
    const pending=(attempt===undefined||attempt===current.attempt)&&!current.receiptRef&&
     ['queued','running','waiting_dependency','stopping'].includes(current.status);
@@ -203,31 +209,30 @@ export function registerJobAccess(register,role,roleReads,mediaReads,{project,ho
     const observed=attempt===undefined?hostJobs.readReceipt(project.id,current.id,job.attempt):job;
     if(observed.delivery)facts={execution:observed.execution,delivery:observed.delivery};
     const saved=hostJobEvidence(project.id,{...observed,title:current.title},order);
-    keepEvidence(project,save,{[saved.ref]:saved});roleReads?.add(saved.ref);
+    deliver(saved,delivery);
    }
-   return {...summary(job),...facts,...(pending?{pending:true,note:'本次尝试仍在办理，结束后生成实测回执。'}:{}),authorization:current.authorization,decisions:job.decisions||[],...(includeManifest?{manifest:current.manifest,fingerprint:current.fingerprint}:{}),receipt:fullResult?job.receipt:modelReceipt(job.receipt)};
-  });
+   return {...summary(job),...facts,...(pending?{pending:true,note:'本次尝试仍在办理，结束后生成实测回执。'}:{}),authorization:current.authorization,decisions:job.decisions||[],...(includeManifest?{manifest:current.manifest,fingerprint:current.fingerprint,draftRefs:current.draftRefs}:{}),receipt:fullResult?job.receipt:modelReceipt(job.receipt)};
+  },undefined,{observeDelivery:true});
   register('read_job_artifact','读取本项目已完成尝试交付的 UTF-8 文本或 CSV 原始片段。id、attempt、name 取自实测回执。startLine 是从 1 起的物理行，包含表头。可用 limit 限定本次行数，跨页或超长行按 next 续读。用 evidence.ref 引用所读原文。',{
    id:shortText,attempt:z.number().int().positive(),name:z.string().min(1).max(100),
    startLine:z.number().int().positive().optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(50).optional()
-  },async args=>{
+  },async (args,delivery)=>{
    const page=await jobArtifactEvidence(hostJobs,project.id,{...args,id:projectJob(args.id).id});
-   keepEvidence(project,save,{[page.evidence.ref]:page.evidence});
-   roleReads?.add(page.evidence.ref);
+   deliver(page.evidence,delivery);
    return page;
-  });
+  },undefined,{observeDelivery:true});
   const rowSource=z.object({ref:shortText,row:z.string().min(1).max(512)});
   register('measure_artifact_pair','从两个已回读的 JSON 产物按 row（JSON Pointer，如 /rows/0）复算并签发证据。均须有 sampleId、settingId 和行级 objectId/id。xyxy_iou 要求 xyxy 和相同 coordinateSpace；numeric_difference 计算右减左，要求同一对象及同 metric/unit、不同 variant 的 value。公共字段可位于文件顶层。字段缺失时只报告能核对的单侧观测。引用返回的 ref。',{
     operation:z.enum(['xyxy_iou','numeric_difference']),left:rowSource,right:rowSource,precision:z.number().int().min(0).max(12).optional()
-  },async args=>{
+  },async (args,delivery)=>{
+    if(!roleReads?.has(args.left.ref)||!roleReads.has(args.right.ref))throw Error('请先在本轮回读两侧产物原行，再复算。');
     const evidence=await artifactMeasurement(hostJobs,project,args);
-    keepEvidence(project,save,{[evidence.ref]:evidence});
-    roleReads?.add(evidence.ref);
+    deliver(evidence,delivery);
     return evidence;
-  });
+  },undefined,{observeDelivery:true});
  }
 
-export function registerJobTools(server,{experimentServer,resourceServer},{hostJobs,project,save,reportOnly,question,signal,imageInput,readImage,formats,readers,submitScientificDraft,reviewScientificMandate,refreshBackground,continueAfterPreparation},supplied){
+export function registerJobTools(server,{experimentServer,resourceServer},{hostJobs,project,save,reportOnly,question,signal,imageInput,readImage,formats,readers,submitScientificDraft,reviewScientificMandate,refreshBackground,delegationLedger,continueAfterPreparation},supplied){
  if(!hostJobs||reportOnly)return;
  const projectJob=ref=>resolveProjectJob(project,hostJobs,ref);
  const submitPython=registerPythonSubmission(experimentServer,{project,hostJobs});
@@ -252,29 +257,55 @@ export function registerJobTools(server,{experimentServer,resourceServer},{hostJ
    ...(started?{sourceStartedAt:started}:{}),...(project.lastRun?.op?{operation:project.lastRun.op}:{}),
    reason:activityExcerpt(reason,undefined,600),at:new Date().toISOString()};
  }
+ function publishApproval(ref){
+  const approved=hostJobs.draftApproval(project.id,ref);
+  const entry=delegationLedger.applyApproval(project.id,ref,approved);
+  if(entry?.data.stage!=='approved')throw Error('已放行，原委托的审定记录待核对。');
+  (project.cp.archivedEvidence??={})[entry.ref]=entry;
+ }
  server.directorTool('run_host_job','依据研究方向审定本项目作业，id 可用宿主作业号或环境 ENV 编号。directionTurn 省略时采用本轮研究者发言。可先 read_host_job(includeManifest:true) 核对。dependencies 列出同时批准的前置作业号或 ENV 编号。核对失败原因后可 retry:true；接到停单之后新的恢复意图可 resume:true。两种接续都传原 expectedAttempt。',{
   id:shortText,directionTurn:directionTurn.optional(),reason:reasonSchema,dependencies:z.array(shortText).max(32).optional(),
+  draftRef:z.string().regex(/^X:delegation\/[a-f0-9]{64}$/).optional().describe('中断后重新审定冻结稿时填该稿的委托引用。多个委托共用作业时须指定，已放行的稿件不能改领其他尝试。'),
   nextObjective:z.string().trim().min(1).max(600).optional().describe('当此诊断或环境只是原问题的前置步骤，写入研究者已委托的最终交付，工作台将安排负责人接续。单独问设备情况可省略。'),
   retry:z.boolean().optional(),resume:z.boolean().optional(),expectedAttempt:z.number().int().nonnegative().optional()
- },async({id,directionTurn:turn='current',reason,dependencies=[],retry,resume,expectedAttempt,nextObjective})=>{
+ },async({id,directionTurn:turn='current',reason,dependencies=[],retry,resume,expectedAttempt,nextObjective,draftRef})=>{
   const current=projectJob(id);
+  if(draftRef&&!current.draftRefs?.includes(draftRef))throw Error('该稿件未绑定这份冻结清单。');
   assertDirectionAllowsWork(project.cp,current.directionScope);
   const authority=goalAuthority(project,current.directionScope,{requiresRun:true});
   if(authority&&turn!=='current'&&turn!==authority.sourceTurn)
    throw Error('目标推进只能引用当前研究方向的授权发言。');
+  if(resume&&project.lastRun?.goalSource)throw Error('研究者停止的作业需要新的研究者决定才能恢复。');
+  if((retry||resume)&&(retry&&resume||expectedAttempt===undefined||dependencies.length))
+   throw Error('请指明单一接续意图、原尝试编号，分别处理依赖。');
   if(current.status==='awaiting_approval'&&!retry&&!resume){
    refreshBackground?.();
    const reviewing=Object.values(project.cp.archivedEvidence||{}).find(entry=>
-    entry.origin?.workType==='scientific_draft'&&entry.data?.jobId===current.id&&entry.data.stage==='reviewing'&&entry.data.status==='running');
+    entry.origin?.workType==='scientific_draft'&&(!entry.origin.projectId||entry.origin.projectId===project.id)&&
+    (!draftRef||entry.ref===draftRef)&&entry.data?.jobId===current.id&&entry.data.stage==='reviewing'&&entry.data.status==='running');
    if(reviewing)return {...summary(current),reviewOwner:'director',mandateRef:reviewing.origin.mandateRef||reviewing.ref,
     note:'这份冻结清单正在负责人独立审阅会话中。原审阅会话将放行或退回；可继续讨论或等其回报。'};
   }
   const decision={...decisionFor(authority?'current':turn,reason),...authority};
+  // Re-review only when granting a new attempt. A read or replay of an
+  // already started job must not attach it to another pending draft.
+  const replay=current.decisions?.find(d=>d.attempt===current.attempt&&d.operation===decision.operation&&
+   d.draftOperation&&current.draftRefs?.includes(d.draftRef)&&(!draftRef||draftRef===d.draftRef)&&d.action===(retry?'retry':resume?'resume':'run'));
+  if(replay&&(!(retry||resume)||expectedAttempt===current.attempt-1)){
+   publishApproval(replay.draftRef);
+   return {...summary(current),authorization:current.authorization,decisions:current.decisions};
+  }
+  if(draftRef||current.draftRefs?.length&&current.attempt===0){
+   if(!draftRef&&current.draftRefs.length!==1)throw Error('同一清单属于多份委托，请核对 read_host_job(includeManifest:true) 返回的 draftRefs 后指定 draftRef。');
+   const ref=draftRef||current.draftRefs[0];
+   if(retry||resume?current.attempt!==expectedAttempt:current.status!=='awaiting_approval')
+    throw Error('不能把此前的尝试改记给这份稿件，请核对原单及实际回执。');
+   if(!delegationLedger)throw Error('无法核对本项目的原始科研委托。');
+   Object.assign(decision,delegationLedger.reviewDraft(project,current,ref));
+  }
   const ticket={projectId:project.id,id:current.id,fingerprint:current.fingerprint,expectedAttempt:expectedAttempt??current.attempt};
   let job;
-  if(resume&&project.lastRun?.goalSource)throw Error('研究者停止的作业需要新的研究者决定才能恢复。');
   if(retry||resume){
-   if(retry&&resume||expectedAttempt===undefined||dependencies.length)throw Error('请指明单一接续意图、原尝试编号，分别处理依赖。');
    job=hostJobs.continueByDirector(ticket,decision,resume?'resume':'retry');
   }else{
    if(['failed','interrupted'].includes(current.status))throw Error('请读取失败回执及原尝试编号后决定是否重试。');
@@ -288,6 +319,7 @@ export function registerJobTools(server,{experimentServer,resourceServer},{hostJ
    });
    job=hostJobs.approveWithDependencies({...ticket,dependencies:scopes},decision);
   }
+  if(decision.draftRef)publishApproval(decision.draftRef);
   let followUp;
   if(nextObjective&&current.directionScope==='prepare'&&continueAfterPreparation){
    // The scheduler has already committed this attempt. Its authorization receipt
@@ -324,6 +356,7 @@ export function registerJobTools(server,{experimentServer,resourceServer},{hostJ
   followUp:z.enum(['return_result','pursue_goal']).describe('按本轮研究者原意选：仅交回这项实验选 return_result；明确委托你持续推进至达成研究目标选 pursue_goal。后台回执与研究材料不能授权开启目标。'),
   purpose:z.string().trim().min(1).max(4000),plan:z.string().trim().min(1).max(1200).optional().describe('总体研究方案和边界，续办时可写本次调整'),
   deliverable:z.string().trim().min(1).max(1200).optional().describe('按研究者原问题约定必须交回的观测和依据。额外分析可作为建议；只有回答原问题确实需要时才纳入验收。'),mandateRef:shortText.optional().describe('接续已有科研目标的原委托引用'),
+  attemptKey:z.string().trim().min(1).max(128).optional().describe('核实旧拟单失败或中断后，沿原单重新办理相同补测时提供新的标记。重送同一次请求沿用原值。'),
   codeOrder:shortText.optional(),environmentRef:shortText.optional(),
   evidenceRefs:z.array(shortText).max(12).optional().describe('供实验岗自行查证的论文、实验记录或产物引用'),input:z.unknown().optional()
  },({mode:_legacyMode,initialAnswer,followUp,...args})=>{

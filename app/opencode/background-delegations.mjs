@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {activityExcerpt} from '../workflow/activity-excerpt.mjs';
+import {deliveryAt} from '../workflow/work-mandates.mjs';
 import {reportedBlocker} from './delegation-tools.mjs';
 import {activeTaskOrigin} from './execution-task.mjs';
 import {WorkbenchError} from './workbench-errors.mjs';
@@ -8,12 +9,31 @@ const liveStates=new Set(['queued','running','stopping']);
 const now=()=>new Date().toISOString();
 const isBackground=entry=>entry?.kind==='delegation'&&entry.origin?.execution==='background';
 const interruptedSummary='工作台上次办理时中断。已交付的证据可回查，尚未确认的工作需核对原单。';
+const interruptedReview=entry=>['failed','blocked','interrupted'].includes(entry?.data?.status)&&
+ ['reviewing','blocked'].includes(entry.data.stage);
+
+export function validateDraftSource(project,order){
+ const {question,turn,operation}=order.task;
+ const run=project.lastRun,history=project.cp.discussionLog||[];
+ const sameGoal=goal=>Boolean(order.goalSource&&goal&&order.goalSource.id===goal.id&&order.goalSource.generation===goal.generation);
+ const source=history.find(row=>row.id===turn&&row.operation===operation&&(!row.actor||row.actor==='researcher'||row.actor==='system'&&sameGoal(row.goalSource)))||
+  (run?.action==='talk'&&run.op===operation&&run.pendingTurn?.id===turn?run.pendingTurn:null);
+ if(typeof question!=='string'||!question.trim()||source?.question!==question)
+  throw Error('无法核对派发此单的原始研究发言。');
+}
 
 // Once the host records a completed review, shutting down the native session cannot undo it.
 function markInterrupted(entry){
  const decided=entry.origin.workType==='scientific_draft'&&['approved','rejected'].includes(entry.data.stage);
  Object.assign(entry.data,{status:decided?'returned':'interrupted',finishedAt:now()});
  if(!decided)entry.data.summary=interruptedSummary;
+}
+
+function recordSession(entry,sessionId,scope){
+ if(!sessionId)return;
+ entry.origin.sessionId=sessionId;
+ if(scope)entry.origin.sessionScope=scope;
+ else delete entry.origin.sessionScope;
 }
 
 export function interruptImportedBackground(cp,projectId){
@@ -26,6 +46,7 @@ export function interruptImportedBackground(cp,projectId){
 // One ledger in the project database owns the lifecycle; foreground checkpoints only contain projections of it.
 export function openDelegationLedger(db){
  const listeners=new Set();
+ const byRef=db.prepare('SELECT body FROM background_delegations WHERE project_id=? AND ref=?');
  const byId=db.prepare('SELECT body,evidence FROM background_delegations WHERE project_id=? AND ref=?');
  const byProject=db.prepare('SELECT ref,body,evidence FROM background_delegations WHERE project_id=? ORDER BY rowid');
  const ownedRefs=db.prepare('SELECT ref FROM background_delegations WHERE project_id=?');
@@ -55,7 +76,7 @@ export function openDelegationLedger(db){
   if(changed)for(const listener of listeners)queueMicrotask(()=>{if(listeners.has(listener))listener(projectId);});
  }
  function get(projectId,ref){
-  const row=byId.get(projectId,ref);
+  const row=byRef.get(projectId,ref);
   return row&&JSON.parse(row.body);
  }
  function issue(projectId,entries,expected){
@@ -109,7 +130,65 @@ export function openDelegationLedger(db){
  }
  const unfinished=db.prepare("SELECT project_id,ref FROM background_delegations WHERE json_extract(body,'$.data.status') IN ('queued','running','stopping')").all();
  for(const row of unfinished)change(row.project_id,row.ref,[...liveStates],markInterrupted);
- return {issue,get,change,mandate,project,checkpointBody,onChange(listener){listeners.add(listener);return ()=>listeners.delete(listener);}};
+ // A fresh director decision can supersede an interrupted review, never a
+ // newer supplement or a refusal. Use the ledger, not an imported snapshot.
+ function reviewDraft(project,job,ref){
+  const {root,latest}=mandate(project.id,ref),{origin,data}=latest;
+  if(latest.ref!==ref||root.data.outcome?.state==='accepted'||!interruptedReview(latest)||
+    origin.projectId!==project.id||origin.role!=='experiment'||origin.from!=='director'||
+    job.id!==data.jobId||job.fingerprint!==data.fingerprint)
+   throw Error('请核对原委托最新一次待重新审定的冻结稿及其作业指纹。');
+  validateDraftSource(project,origin);
+  const direction=project.cp.researchDirection,goal=project.lastRun?.goalSource;
+  if((origin.directionRevision??null)!==(direction?.revision??null)&&
+    !(origin.directionRevision==null&&direction?.operation===origin.task.operation))
+   throw Error('该稿所属的研究方向已变化，请按当前方向重新拟单。');
+  const original=origin.goalSource||root.origin.goalSource;
+  if(goal&&(original?original.id!==goal.id||original.generation>goal.generation||
+    original.directionOperation&&original.directionOperation!==goal.directionOperation:
+    !project.cp.discussionLog?.some(t=>t.id===goal.turn&&t.dispatchRef===root.ref&&t.followUp==='pursue_goal')))
+   throw Error('该冻结稿不属于本次推进的目标，请核对原委托。');
+  return {draftRef:ref,draftOperation:origin.task.operation,draftTurn:origin.task.turn};
+ }
+ function applyApproval(id,ref,approved){
+  if(!approved||approved.draftRef!==ref)return;
+  const prior=get(id,ref);
+  if(!prior||prior.origin.projectId!==id||prior.origin.workType!=='scientific_draft'||
+     prior.data.jobId&&prior.data.jobId!==approved.id||
+     prior.data.fingerprint&&approved.fingerprint&&prior.data.fingerprint!==approved.fingerprint)return;
+  if(!interruptedReview(prior)&&prior.data.status!=='stopped')return prior;
+  return change(id,ref,[prior.data.status],entry=>{
+   recordSession(entry,approved.draftSessionId,approved.sessionScope);
+   Object.assign(entry.data,{status:'returned',stage:'approved',jobId:approved.id,reviewedAt:approved.at,
+    reviewSessionId:approved.reviewSessionId,reason:approved.reason,
+    summary:approved.recovered||!approved.draftOperation?'已从本机作业的放行记录恢复。':'科研负责人已重新核对并放行原冻结稿。'});
+   delete entry.data.workBlocker;
+  });
+ }
+ function reconcileApprovals(lookup,recoverDelivery){
+  // Old hosts persisted reused approvals in the project ledger only. Recovery
+  // may restore a delivery binding, never enqueue or authorize an execution.
+  if(recoverDelivery){
+   const approved=db.prepare(`SELECT project_id,body FROM background_delegations
+    WHERE json_extract(body,'$.origin.workType')='scientific_draft' AND json_extract(body,'$.data.stage')='approved'`);
+   for(const {project_id:id,body} of approved.iterate())recoverDelivery(id,JSON.parse(body));
+  }
+  const rows=db.prepare("SELECT project_id,ref FROM background_delegations WHERE json_extract(body,'$.origin.workType')='scientific_draft' AND json_extract(body,'$.data.status') IN ('interrupted','failed','blocked','stopped') AND json_extract(body,'$.data.stage') IN ('reviewing','blocked')").all();
+  for(const {project_id:id,ref} of rows){
+   let approved=lookup(id,ref);
+   if(!approved&&recoverDelivery){
+    const entry=get(id,ref);
+    const root=entry.origin.mandateRef?get(id,entry.origin.mandateRef):entry;
+    if(interruptedReview(entry)&&entry.origin.goalSource&&root?.origin.workType==='scientific_draft'&&
+       !root.origin.mandateRef&&root.data.outcome?.state!=='accepted'&&mandate(id,ref).latest.ref===ref){
+     recoverDelivery(id,entry);
+     approved=lookup(id,ref);
+    }
+   }
+   applyApproval(id,ref,approved);
+  }
+ }
+ return {issue,get,change,mandate,project,checkpointBody,reviewDraft,applyApproval,reconcileApprovals,onChange(listener){listeners.add(listener);return ()=>listeners.delete(listener);}};
 }
 
 function view({ref,origin,data}){
@@ -118,25 +197,25 @@ function view({ref,origin,data}){
 }
 
 // Acceptance binds a scientific judgment to the immutable measurement returned by this mandate.
-export function reviewMandateOutcome({project,ledger,hostJobs,op,token},{mandateRef,state,finding,receiptRef}){
+export function reviewMandateOutcome({project,ledger,hostJobs,op,token},{mandateRef,state,finding,receiptRef,sourceRef}){
  const id=project.id;
  const {root,latest}=ledger.mandate(id,mandateRef);
- const job=hostJobs.jobForDraft(id,latest.ref);
- if(!job||job.receiptRef!==receiptRef||!['succeeded','failed','interrupted','stopped'].includes(job.status))
+ const job=hostJobs.receiptForDraft(id,latest.ref,latest.data.stage==='approved'?latest.data.jobId:null);
+ if((sourceRef&&latest.ref!==sourceRef)||!job||job.receiptRef!==receiptRef||!['succeeded','failed','interrupted','stopped'].includes(job.status))
   throw Error('需要最近一次科学作业的终态回执；环境自检、历史尝试或同项目其他作业不能用于这张委托的验收。');
  if(state==='accepted'&&(job.status!=='succeeded'||latest.data.stage!=='approved'))
   throw Error('最近一次科研作业尚无已放行的成功实测，请记录缺口并沿原委托接续。');
+ const {report:delivery,outcome:current}=deliveryAt(root,latest,job);
  if(state==='accepted'&&root.origin.mandate&&project.lastRun?.goalSource){
-  const delivery=root.data.deliveryReports?.[receiptRef];
   if(delivery?.jobId!==job.id||delivery.attempt!==job.attempt)
    throw Error('本次实测已结束，自动验收前请让实验主管在原委托交回对应尝试的结果与限制。已有回执可先用于阶段汇报或记下缺口。');
  }
  finding=activityExcerpt(finding,token,1000);
  const previous=root.data.outcome;
- if(previous?.state==='accepted' && !(previous.receiptRef===receiptRef&&state===previous.state&&previous.finding===finding))
+ if(previous?.state==='accepted' && !(current?.state===state&&current.finding===finding))
   throw Error('原科研委托已经验收。新的问题可另行委托。');
- if(previous?.receiptRef===receiptRef&&previous.state===state&&previous.finding===finding)return previous;
- const outcome={state,finding,receiptRef,jobId:job.id,attempt:job.attempt,at:new Date().toISOString(),operation:op};
+ if(current?.state===state&&current.finding===finding)return current;
+ const outcome={state,finding,receiptRef,sourceRef:latest.ref,jobId:job.id,attempt:job.attempt,at:new Date().toISOString(),operation:op};
  const updated=ledger.change(id,root.ref,[root.data.status],entry=>{
   (entry.data.outcomeHistory??=[]).push(outcome);
   entry.data.outcome=outcome;
@@ -151,8 +230,8 @@ export function createBackgroundDelegations({store,execute}){
  let closing=false;
  function finish(ticket,status,summary,extra={},evidence={}){
   return ledger.change(ticket.projectId,ticket.ref,[...liveStates],entry=>{
-   if(extra.sessionId)entry.origin.sessionId=extra.sessionId;
-   const {sessionId,...fields}=extra;
+   const {sessionId,sessionScope,...fields}=extra;
+   recordSession(entry,sessionId,sessionScope);
    entry.data={...entry.data,...fields,status:status==='returned'&&entry.data.workBlocker?'blocked':status,summary,finishedAt:now()};
   },evidence);
  }
@@ -164,7 +243,7 @@ export function createBackgroundDelegations({store,execute}){
     Object.assign(entry.data,{status:'running',startedAt:now(),summary:entry.origin.workType==='scientific_draft'?'实验主管正在接手拟单。':'岗位已接手，正在按原委托调查。'});
    });
    if(start.data.status!=='running')return;
-   function progress({stage,summary,jobId,fingerprint,reason,reviewSessionId}){
+   function progress({stage,summary,jobId,fingerprint,reason,reviewSessionId,draftSessionId,sessionScope}){
     signal.throwIfAborted();
     const receipt=ledger.change(projectId,ref,['running'],entry=>{
      const data=entry.data;
@@ -179,6 +258,7 @@ export function createBackgroundDelegations({store,execute}){
      if(jobId)data.jobId=jobId;
      if(fingerprint)data.fingerprint=fingerprint;
      if(reviewSessionId)data.reviewSessionId=reviewSessionId;
+     recordSession(entry,draftSessionId,sessionScope);
      if(reason)data.reason=activityExcerpt(reason,ticket.model?.token,700);
     });
     if(receipt.data.status!=='running')throw Error('这张拟单已经结束或撤回。');
@@ -205,7 +285,7 @@ export function createBackgroundDelegations({store,execute}){
     if(typeof key!=='string'||item&&item.ref!==key)throw Error('岗位交回的证据身份不一致。');
     if(item)evidence[key]=item;
    }
-   publication=()=>finish(ticket,'returned',output.summary,{evidenceRefs:refs,...(output.sessionId?{sessionId:output.sessionId}:{}),
+   publication=()=>finish(ticket,'returned',output.summary,{evidenceRefs:refs,...(output.sessionId?{sessionId:output.sessionId,sessionScope:output.sessionScope}:{}),
     ...(output.unverifiedRefs?.length?{unverifiedRefs:output.unverifiedRefs}:{})},evidence);
    publication();
   }catch(error){
@@ -249,6 +329,11 @@ export function createBackgroundDelegations({store,execute}){
    }
    const series=createHash('sha256').update(JSON.stringify(identity)).digest('hex');
    const id=createHash('sha256').update(JSON.stringify([series,attemptKey??null])).digest('hex');
+   if(kind==='scientific_draft'&&attemptKey&&!ledger.get(project.id,'X:delegation/'+id)){
+    const previous=parent&&ledger.mandate(project.id,parent.ref).latest;
+    if(!previous||previous.origin.series!==series||!['failed','interrupted','blocked'].includes(previous.data.status))
+     throw new WorkbenchError('invalid_request','重新办理须引用原委托，并核对同一补测的上次拟单确已失败或中断。');
+   }
    if(parent&&!ledger.get(project.id,'X:delegation/'+id)){
     if(parent.data.outcome?.state==='accepted')throw new WorkbenchError('invalid_request','原科研目标已验收；独立的新问题可另行委托。');
     if(parent.origin.directionRevision!=null&&parent.origin.directionRevision!==direction?.revision)throw new WorkbenchError('stale_project','原工单绑定其他方向版本，请按现有方案重新判断。');

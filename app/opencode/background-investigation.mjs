@@ -3,14 +3,14 @@ import {join} from 'node:path';
 import {createToolServer} from './tool-server.mjs';
 import {registerReadingTools} from './reading-tools.mjs';
 import {registerEvidenceTools} from './evidence-tools.mjs';
-import {inspectLocalHardware} from './local-hardware.mjs';
+import {hardwareDescription,inspectLocalHardware} from './local-hardware.mjs';
 import {delegationReply,registerWorkerStatus} from './delegation-tools.mjs';
 import {openRuntime} from './runtime.mjs';
 
 // Investigations can outlive their issuing turn. Mutating tools require a separately owned work order.
 const investigationTools=new Set(['report_work_status','lookup','search_papers','read_paper','read_evidence','list_saved_evidence','read_archived_experiment','inspect_local_hardware']);
 
-export function createInvestigationExecutor({home,store,hostJobs,mcp,getOrigin}){
+export function createInvestigationExecutor({home,store,hostJobs,mcp,getOrigin,experimentCatalog}){
  return async ({project,assignment,ref,model,signal:taskSignal,reportStatus})=>{
   const signal=AbortSignal.any([taskSignal,AbortSignal.timeout(15*60*1000)]);
   const order=project.cp.archivedEvidence[ref].origin;
@@ -27,14 +27,14 @@ export function createInvestigationExecutor({home,store,hostJobs,mcp,getOrigin})
      origin:{sourceRef:detail.ref,sourceKind:detail.kind,...(detail.cursor?{cursor:detail.cursor}:{}),
       projectId:project.id,directionRevision:order.directionRevision,turn:order.task.turn}};
    },
-   findArchive(run,experiment){
+   experimentCatalog,findArchive(run,experiment){
     const row=store.archivedProject(run,experiment);
     return row&&JSON.parse(row.checkpoint);
    }};
   registerWorkerStatus(tools,reportStatus);
   registerReadingTools(tools,context,tools.supplied);
   registerEvidenceTools(tools,context,tools.supplied);
-  tools.sharedTool('inspect_local_hardware','读取当前工作台宿主机的设备、内存和磁盘条件。',{},()=>inspectLocalHardware(home,signal));
+  tools.sharedTool('inspect_local_hardware',hardwareDescription,{},()=>inspectLocalHardware(home,signal));
   const bearer=randomBytes(32).toString('hex');
   mcp.set(bearer,tools);
   let host;

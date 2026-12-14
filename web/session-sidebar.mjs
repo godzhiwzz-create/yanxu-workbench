@@ -19,8 +19,8 @@ function control(title,action,className,iconName){
  return btn;
 }
 
-export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSession,openSession}){
- let directory={groups:[],sessions:{}}, rows=[],currentId,busy,ready,lastView='',returnFocus,working=false;
+export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSession,openSession,continueSession,onGroupCreated}){
+ let directory={groups:[],sessions:{}}, index,currentId,activeId,busy,ready,lastView='',returnFocus,working=false;
  let folded=new Set();
  try{folded=new Set(JSON.parse(localStorage.getItem(collapseKey)||'[]'));}catch{}
  function fold(groupId,closed){
@@ -38,12 +38,12 @@ export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSe
  }
  function moreButton(kind,id,title,shortcut=false){
   const more=control((shortcut?'置顶入口 · ':'')+title+'的操作',()=>actions(kind,id,more),'directory-icon row-action','more');
-  more.setAttribute('aria-haspopup','dialog');more.dataset.focus='more-'+(shortcut?'shortcut':kind)+'-'+id;return more;
+  more.setAttribute('aria-haspopup','dialog');more.dataset.focus='more-'+kind+'-'+id;return more;
  }
  function sessionRow(session,shortcut=false){
-  const {id}=session,meta=directory.sessions[id],goal=meta?.name||session.goal,row=element('li','directory-row session-row');
+  const {id,title:goal}=session,meta=directory.sessions[id],row=element('li','directory-row session-row');
   const go=control(goal,()=>openSession(id),'session-link');
-  go.replaceChildren(element('span','directory-label',goal));go.title=goal;go.disabled=busy;
+  go.replaceChildren(element('span','directory-label',goal));go.title=goal;
   if(meta?.pinned)go.prepend(pin());
   if(currentId===id){row.classList.add('is-current');go.setAttribute('aria-current','page');}
   if(shortcut){
@@ -51,7 +51,8 @@ export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSe
    go.title=(parent?.name||'独立会话')+' · '+goal;
    go.setAttribute('aria-label','打开置顶会话「'+goal+'」');
   }
-  go.dataset.focus=(shortcut?'shortcut-':'session-')+id;row.append(go,moreButton('session',id,goal,shortcut));contextMenu(row,'session',id);return row;
+  if(busy&&activeId!==id){go.title='只读预览 · '+go.title;go.setAttribute('aria-label','只读预览「'+goal+'」');}
+  go.dataset.focus='session-'+id;row.append(go,moreButton('session',id,goal,shortcut));contextMenu(row,'session',id);return row;
  }
  function pin(){
   const mark=element('span','directory-pin');mark.append(icon('pin'),element('span','sr','已置顶'));return mark;
@@ -70,8 +71,9 @@ export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSe
   add.disabled=busy;row.append(toggle,add,moreButton('group',id,group.name));item.append(row,children);contextMenu(row,'group',id);
   children.hidden=closed;
   if(!closed){
-   if(sessions.length)children.append(...sessions.map(session=>sessionRow(session)));
-   else children.append(element('li','directory-empty','暂无会话'));
+   const childrenHere=sessions.filter(s=>!s.pinned);
+   if(childrenHere.length)children.append(...childrenHere.map(session=>sessionRow(session)));
+   else children.append(element('li','directory-empty',sessions.length?'会话已置顶':'暂无会话'));
   }
   return item;
  }
@@ -80,25 +82,17 @@ export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSe
   fold(id,false);newSession(id);
  }
  function paint(){
-  const signature=JSON.stringify([directory,rows.map(({id,goal})=>[id,goal]),currentId,busy,ready,[...folded]]);
+  const signature=JSON.stringify([directory,index.sessions,currentId,activeId,busy,ready,[...folded]]);
   if(lastView===signature)return;
   lastView=signature;
   const key=document.activeElement?.dataset.focus;
-  const activeGroups=directory.groups.filter(g=>!g.archived);
-  const hiddenGroups=new Set(directory.groups.filter(g=>g.archived).map(g=>g.id));
-  const visible=rows.filter(({id})=>!directory.sessions[id]?.archived&&!hiddenGroups.has(directory.sessions[id]?.groupId));
-  const pinned=visible.filter(row=>directory.sessions[row.id]?.pinned);
+  const {pinned,groups}=index,loose=index.loose.filter(s=>!s.pinned);
   pinnedNav.hidden=!pinned.length;pinnedNav.replaceChildren();
   if(pinned.length){
    const shortcuts=element('ul');shortcuts.append(...pinned.map(row=>sessionRow(row,true)));
    pinnedNav.append(element('h2','','已置顶'),shortcuts);
   }
-  const groups=activeGroups.slice().sort((a,b)=>Number(b.pinned)-Number(a.pinned));
-  const buckets=new Map(groups.map(g=>[g.id,[]])),loose=[];
-  for(const row of visible.slice().sort((a,b)=>Number(!!directory.sessions[b.id]?.pinned)-Number(!!directory.sessions[a.id]?.pinned))){
-   (buckets.get(directory.sessions[row.id]?.groupId)||loose).push(row);
-  }
-  const list=element('ul','directory-groups');list.append(...groups.map(group=>groupEntry(group,buckets.get(group.id))));
+  const list=element('ul','directory-groups');list.append(...groups.map(group=>groupEntry(group,group.sessions)));
   nav.replaceChildren(list);
   if(loose.length){
    const label=element('h2','', '独立会话'),sessions=element('ul','directory-loose');
@@ -108,7 +102,7 @@ export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSe
   if(key)restoreFocus(key);
  }
  function render(state){
-  ({directory,rows,currentId,busy,ready}=state);paint();
+  ({directory,index,currentId,activeId,busy,ready}=state);paint();
  }
  function dismiss(){dialog.close();}
  function frame(title,anchor,menu=false){
@@ -126,7 +120,7 @@ export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSe
  function menuItem(text,fn){dialog.append(control(text,fn,'directory-command'));}
  function actions(kind,id,anchor){
   const group=kind==='group'?directory.groups.find(g=>g.id===id):null;
-  const title=group?.name||directory.sessions[id]?.name||rows.find(row=>row.id===id)?.goal;
+  const title=group?.name||directory.sessions[id]?.name||index.sessions.find(row=>row.id===id)?.title;
   if(!title)return;
   const pinned=group?group.pinned:directory.sessions[id]?.pinned;
   frame(title,anchor,true);
@@ -140,6 +134,7 @@ export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSe
     footer(dialog,'移除分组',()=>submit({op:'deleteGroup',id}));
    });
   }else{
+   if(continueSession&&!busy)menuItem('从此处接续',()=>{dismiss();void continueSession(id);});
    menuItem('重命名会话',()=>editName({id,name:title},anchor,true));
    if(directory.groups.some(g=>!g.archived))menuItem('移动会话…',()=>move(id,anchor));
   }
@@ -166,7 +161,7 @@ export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSe
    event.preventDefault();const name=input.value.trim();
    if(!name){input.setCustomValidity('请输入名称');input.reportValidity();return;}
    const id=group?.id||crypto.randomUUID();
-   void submit({op:session?'updateSession':group?'updateGroup':'createGroup',id,name},()=>{if(!group)fold(id,false);paint();restoreFocus((session?'session-':'group-')+id);});
+   void submit({op:session?'updateSession':group?'updateGroup':'createGroup',id,name},()=>{if(!group)fold(id,false);paint();if(!group&&onGroupCreated?.(id))return;restoreFocus((session?'session-':'group-')+id);});
   };
   input.focus();input.select();
  }
@@ -191,7 +186,7 @@ export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSe
    dismiss();
    if(after)after();else if(returnFocus){
     restoreFocus(returnFocus);
-    if(returnFocus.startsWith('more-shortcut-')&&document.activeElement===document.body){
+    if(returnFocus.startsWith('more-session-')&&document.activeElement===document.body){
      restoreFocus('session-'+command.id);
      if(document.activeElement===document.body&&directory.sessions[command.id]?.groupId)restoreFocus('group-'+directory.sessions[command.id].groupId);
     }
@@ -220,5 +215,5 @@ export function createSessionSidebar({nav,pinnedNav,addGroup,dialog,change,newSe
  });
  dialog.addEventListener('cancel',event=>{if(working)event.preventDefault();});
  window.addEventListener('resize',()=>{if(dialog.open&&dialog.classList.contains('is-menu')&&!working)dismiss();});
- return {render};
+ return {render,create:anchor=>editName(null,anchor)};
 }

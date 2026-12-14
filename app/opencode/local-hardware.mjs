@@ -4,8 +4,37 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 import {readFile,statfs} from 'node:fs/promises';
+import {memoryFacts} from '../workflow/memory-facts.mjs';
 
 const run=promisify(execFile);
+const pressureLevels=new Map([['1','normal'],['2','warning'],['4','critical']]);
+export const hardwareDescription='只读查询工作台宿主机的 CPU、内存、GPU 和工作目录磁盘余量。按 memorySummary 报告 GiB，估算实验规模时遵循 memoryGuidance。';
+
+export async function inspectHostMemory({signal,platform=process.platform,osApi=os,read=readFile,execute=run}={}){
+ signal?.throwIfAborted();
+ const sample={platform,totalMemoryBytes:null,availableMemoryBytes:null,freeMemoryBytes:null,memoryPressure:null};
+ try{sample.totalMemoryBytes=osApi.totalmem();}catch{/* Other counters can still be available. */}
+ try{
+  if(platform==='darwin'){
+   sample.freeMemoryBytes=osApi.freemem();
+   // XNU exposes dispatch memory pressure flags. Query only the current level.
+   const {stdout}=await execute('/usr/sbin/sysctl',['-n','kern.memorystatus_vm_pressure_level'],{timeout:1500,signal,maxBuffer:1024});
+   sample.memoryPressure=pressureLevels.get(stdout.trim())??null;
+  }else if(platform==='linux'){
+   // Read both counters together. libuv may fall back to MemFree if MemAvailable is absent.
+   const info=await read('/proc/meminfo',{encoding:'utf8',signal});
+   const free=info.match(/^MemFree:[ \t]+(\d+)[ \t]+kB$/m);
+   const available=info.match(/^MemAvailable:[ \t]+(\d+)[ \t]+kB$/m);
+   if(free)sample.freeMemoryBytes=Number(free[1])*1024;
+   if(available)sample.availableMemoryBytes=Number(available[1])*1024;
+  }else if(platform==='win32'){
+   sample.availableMemoryBytes=osApi.freemem();
+  }
+ }catch{/* Leave missing counters unknown, including when a host denies access. */}
+ signal?.throwIfAborted();
+ return memoryFacts(sample);
+}
+
 async function graphics(signal){
  try{
   if(process.platform==='darwin'){
@@ -31,13 +60,13 @@ async function graphics(signal){
 }
 
 export async function inspectLocalHardware(directory,signal){
- const [gpu,disk]=await Promise.all([graphics(signal),statfs(directory).catch(()=>null)]);
+ const [gpu,disk,memory]=await Promise.all([graphics(signal),statfs(directory).catch(()=>null),inspectHostMemory({signal})]);
  signal?.throwIfAborted();
  const cpus=os.cpus();
  return {capturedAt:new Date().toISOString(),target:'运行本机工作台的计算机',platform:process.platform,
   osRelease:os.release(),architecture:process.arch,cpuModel:cpus[0]?.model?.trim()||null,
-  logicalCpus:cpus.length||null,parallelism:os.availableParallelism(),totalMemoryBytes:os.totalmem(),
-  freeMemoryBytes:os.freemem(),workspaceDiskFreeBytes:disk?disk.bavail*disk.bsize:null,graphics:gpu,
+  logicalCpus:cpus.length||null,parallelism:os.availableParallelism(),...memory,
+  workspaceDiskFreeBytes:disk?disk.bavail*disk.bsize:null,graphics:gpu,
   executionBoundary:'本机配对实验由内置执行器运行。项目 Python 环境可委派资源主管配置和自检。训练是否运行须查对应作业回执。'};
 }
 
