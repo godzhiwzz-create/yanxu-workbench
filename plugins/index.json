@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "title": {
+    "zh": "研序 · 科研工作流",
+    "en": "Yanxu Research"
+  },
+  "plugins": [
+    {
+      "name": "dsh-plugin-yanxu",
+      "title": {
+        "zh": "研序 · 科研团队",
+        "en": "Yanxu Research Team"
+      },
+      "description": {
+        "zh": "从一次研究对话建立四个可接续的主管会话，按页核对 PDF、维护论文库，跟踪后台工单与修订验收。",
+        "en": "Start four resumable research sessions, verify PDF evidence by page, and track assignments, revisions and reviews."
+      },
+      "author": "Yanxu contributors",
+      "homepage": "https://github.com/godzhiwzz-create/yanxu-workbench/tree/main/plugins/dsh-plugin-yanxu",
+      "repository": {
+        "url": "https://github.com/godzhiwzz-create/yanxu-workbench",
+        "directory": "plugins/dsh-plugin-yanxu"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797320997,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/godzhiwzz-create/yanxu-workbench",
+            "commit": "01dffdb4bd7eb1a6b3703515abc0a35fef9b8d92",
+            "path": "plugins/dsh-plugin-yanxu"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0"
+          }
+        }
+      ]
+    }
+  ]
+}
