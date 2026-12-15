@@ -346,3 +346,4 @@ plugins/dsh-plugin-yanxu/test/check.mjs
 plugins/dsh-plugin-yanxu/test/reader-fixture.mjs
 plugins/dsh-plugin-yanxu/test/run-web.mjs
 plugins/dsh-plugin-yanxu/test/web-driver.mjs
+plugins/index.json
