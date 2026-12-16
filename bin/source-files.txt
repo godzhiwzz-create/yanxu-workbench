@@ -326,6 +326,10 @@ workflow-inputs/paper-evidence/TIDE.json
 plugins/dsh-plugin-yanxu/CONTRIBUTING.md
 plugins/dsh-plugin-yanxu/LICENSE
 plugins/dsh-plugin-yanxu/README.md
+plugins/dsh-plugin-yanxu/assets/icon.png
+plugins/dsh-plugin-yanxu/assets/discussion.png
+plugins/dsh-plugin-yanxu/assets/knowledge.png
+plugins/dsh-plugin-yanxu/assets/status.png
 plugins/dsh-plugin-yanxu/context.mjs
 plugins/dsh-plugin-yanxu/cordis.patch.yml
 plugins/dsh-plugin-yanxu/host.mjs
@@ -340,6 +344,7 @@ plugins/dsh-plugin-yanxu/pdf.worker.min.mjs
 plugins/dsh-plugin-yanxu/project.mjs
 plugins/dsh-plugin-yanxu/receipts.mjs
 plugins/dsh-plugin-yanxu/review.mjs
+plugins/dsh-plugin-yanxu/screenshots.json
 plugins/dsh-plugin-yanxu/storage.mjs
 plugins/dsh-plugin-yanxu/team.mjs
 plugins/dsh-plugin-yanxu/test/check.mjs

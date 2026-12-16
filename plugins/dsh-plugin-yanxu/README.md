@@ -1,28 +1,52 @@
-# 研序插件 · DeepSeek Harness
+<p align="center">
+  <img src="https://raw.githubusercontent.com/godzhiwzz-create/yanxu-workbench/main/plugins/dsh-plugin-yanxu/assets/icon.png" alt="研序" width="86">
+</p>
 
-在一个空白的本地研究项目中使用。你继续和科研负责人讨论，左栏里还有知识主管、实验主管、资源主管和项目管理主管四个普通会话。每岗可以单独打开追问。论文库、实验库和工单保存在项目里。插件复用宿主模型、文件与工具权限，不需要研序 App 或另一份 API Key。
+# 研序 · DeepSeek Harness 科研团队
 
-**Yanxu for DeepSeek Harness** · Run `/yanxu` in an empty local workspace to start a research lead and four resumable sessions for literature, experiments, resources and project maintenance. Use `/yanxu status` to follow versioned assignments and reviews. English requests are supported by the configured model. Role prompts and status messages are in Chinese.
+**在原对话里讨论研究，让四位主管在独立会话里接手具体工作。** 输入 `/yanxu`，研序会在本地工作区建立科研负责人、知识主管、实验主管、资源主管和项目管理主管。已有团队会接回原会话。沿用 DSH 的模型和权限，无需再启动研序 App。
 
-## 从插件市场安装
+[安装与建队](#安装与建队) · [看一次论文核对](#从论文到一条可以引用的结论) · [工单与验收](#负责人如何委派) · [数据范围](#数据和验证范围) · [社区市场](https://awesome-dsh-plugin.com/zh/p/godzhiwzz-create/yanxu-workbench--plugins-dsh-plugin-yanxu/)
 
-已在 macOS 的 DSH Web 0.2.2-rc.5 上验证。请先在宿主中配置可用模型。插件使用 Node.js 24 或更新版本，依赖 DSH 的会话与工作区服务。首次建队和后续岗位对话都会使用宿主模型额度。
+**Yanxu for DeepSeek Harness** · Run `/yanxu` in an empty workspace to start a research lead and four resumable sessions. Ask questions while the team checks papers or prepares experiments. Use `/yanxu status` to see assignments and reviews. Role prompts and status messages are in Chinese.
 
-启用 DSH 的「自定义插件索引」，在「发现」中添加下方索引源，搜索「研序」，确认来源及版本后安装，并重新打开宿主。
+## 安装与建队
+
+下载 [dsh-plugin-yanxu-0.1.1.tgz](https://github.com/godzhiwzz-create/yanxu-workbench/releases/download/dsh-plugin-yanxu@0.1.1/dsh-plugin-yanxu-0.1.1.tgz)，在下载目录打开终端。使用 DSH Web 时执行下面的命令。
+
+```sh
+dsh plugin --profile web add ./dsh-plugin-yanxu-0.1.1.tgz
+```
+
+桌面版请先完整退出应用，把 `web` 改为 `desktop`。安装后重新打开 DSH，选择一个本地空目录，配置好模型，在新会话发送 `/yanxu`。首次建队和后续对话会使用宿主的模型额度。需要 Node.js 24 或以上版本。
+
+也可以在 DSH 开启「自定义插件索引」，进入「发现」添加以下地址，搜索「研序」并安装。用一种方式安装即可。
 
 ```text
 https://raw.githubusercontent.com/godzhiwzz-create/yanxu-workbench/main/plugins/index.json
 ```
 
-也可以用 CLI 安装预打包的 0.1.0 版本。使用桌面配置时，将 web 改为 desktop，并先退出桌面应用。
+## 从论文到一条可以引用的结论
 
-```sh
-dsh plugin --profile web add "https://github.com/godzhiwzz-create/yanxu-workbench/releases/download/dsh-plugin-yanxu@0.1.0/dsh-plugin-yanxu-0.1.0.tgz"
-```
+> 把扩散模型压到 4 至 8 步，LCM 和 DPM++ 怎么选？
+
+**先讨论手头的证据。** 同一张表里，4 步和 8 步的排序相反。科研负责人直接查看原页，分开讨论两档预算。知识主管整理资料期间，研究者仍能在这里追问。
+
+![科研负责人对比 LCM 与 DPM++ 在两档采样预算下的 CLIP 分数](https://raw.githubusercontent.com/godzhiwzz-create/yanxu-workbench/main/plugins/dsh-plugin-yanxu/assets/discussion.png)
+
+**把比较条件和数字放在一起。** 原件、逐页文本和笔记留在项目里。岗位按需读到页，研究者可以单独打开知识主管会话，查看哪些观察有原文支持，哪些问题需要补实验。
+
+![知识主管笔记保留表号、分辨率、各档分数及待验证的问题](https://raw.githubusercontent.com/godzhiwzz-create/yanxu-workbench/main/plugins/dsh-plugin-yanxu/assets/knowledge.png)
+
+**沿原工单复核。** 主管把成果位置交回原会话。负责人核对原表和笔记，指出哪些话可以写进论文。用 `/yanxu status` 可以区分「已回报」和「已验收」。如果读数有误，负责人可以让同一位主管沿原单修订。
+
+![科研负责人核对原文和笔记，展开工单 O1 的验收状态](https://raw.githubusercontent.com/godzhiwzz-create/yanxu-workbench/main/plugins/dsh-plugin-yanxu/assets/status.png)
+
+三张截图录自 macOS 上的 DSH Web 0.3.0-rc.2，使用固定的离线模型回复演示。会话、PDF 读取、工单投递、进度保存和验收由宿主与插件执行。分数取自 [LCM 原论文第 7 页表 2](https://arxiv.org/pdf/2310.04378#page=7)，本示例没有运行图像生成实验。
 
 ## 从本地安装
 
-解压 [yanxu-dsh.zip](https://github.com/godzhiwzz-create/yanxu-workbench/releases/download/dsh-plugin-yanxu@0.1.0/yanxu-dsh.zip)，保留整个 `dsh-plugin-yanxu` 目录，包括 `kit.json`。在终端进入解压后的上级目录。选择你实际使用的配置。桌面版要先启动过一次，再完全退出后安装。
+解压 [yanxu-dsh.zip](https://github.com/godzhiwzz-create/yanxu-workbench/releases/download/dsh-plugin-yanxu@0.1.1/yanxu-dsh.zip)，保留整个 `dsh-plugin-yanxu` 目录，包括 `kit.json`。在终端进入解压后的上级目录。选择你实际使用的配置。桌面版要先启动过一次，再完全退出后安装。
 
 ```sh
 # macOS 或 Linux 的 DSH Web
@@ -85,4 +109,4 @@ dsh plugin --profile desktop add "file:$bundle"
 
 [源码与测试](https://github.com/godzhiwzz-create/yanxu-workbench/tree/main/plugins/dsh-plugin-yanxu)采用 MIT 许可。运行时代码是可直接加载的 ES 模块，安装期间无需编译或执行安装脚本。`kit.json` 包含建项用的工作流文本和路径校验清单，DSH 插件不调用其中的 Python 命令。两份 PDF.js 模块原样取自 [pdfjs-dist 6.5.438](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438) 的 legacy/build 目录，适用随附的 [Apache 2.0 许可](pdf-license.txt)。
 
-在 DSH Web 0.2.2-rc.5 上以离线模型验证重启接续和多岗回报。另以真实模型抽测三篇公开论文的知识库登记和定点修订。真实论文测试未覆盖训练、远程机器或跨项目共享。其他宿主版本、桌面配置及 Windows 尚需单独验证。[DSH 官方 CLI 手册](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.zh.md)
+0.1.1 在 macOS 的 DSH Web 0.2.2-rc.5 与 0.3.0-rc.2 上使用离线模型验证了建队、重启接续、跨岗工具隔离和多岗回报。此前曾用真实模型抽测三篇公开论文的知识库登记和定点修订。真实论文测试未覆盖训练、远程机器或跨项目共享。其他宿主版本、桌面配置及 Windows 尚需单独验证。[DSH 官方 CLI 手册](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.zh.md)
