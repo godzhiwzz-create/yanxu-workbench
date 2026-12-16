@@ -73,7 +73,7 @@ async function workspaceEntries(root) {
 
 // A single attachable text also works in hosts without ZIP import.
 export async function writeBootstrapText(root, target) {
-  const header = '请在获准的研究目录启动研序。下面是相对路径和 UTF-8 原文。保留点目录，先写到独立临时目录，按其中 README.md 的方式用 setup.py init 安装并回读。只能写文件时直接在空目录建立工作区。保留已有配置、库、原单和当前页。读取项目 AGENTS.md 与 handoff.md，按 README.md 核实实际委派能力。主会话接任科研负责人，继续本轮问题。';
+  const header = '请在获准的研究目录启动研序。下面是相对路径和 UTF-8 原文。保留点目录，先写到独立临时目录，按其中 README.md 的方式用 setup.py init 加当前 --host 安装并独立启动知识、实验、资源、项目管理四个主管会话。按 sessions.md 补齐仅有原生工具的宿主。每岗用真实 ID 再次投递、逐一核验，不能用岗位定义代替建队。只能写文件时直接在空目录建立工作区。保留已有配置、库、原单和当前页。读取项目 AGENTS.md 与 handoff.md，按 README.md 核实实际委派能力。主会话接任科研负责人，继续本轮问题。';
   const files = await workspaceEntries(root);
   await writeFile(target, header + '\n\n' + JSON.stringify(files, null, 2) + '\n');
 }

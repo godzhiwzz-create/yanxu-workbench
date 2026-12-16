@@ -36,6 +36,7 @@ acceptance/paired-values-check.mjs
 acceptance/paper-batches-check.mjs
 acceptance/project-cli-check.mjs
 acceptance/portable-project-check.py
+acceptance/team-sessions-check.py
 acceptance/prompt-kit-check.mjs
 acceptance/python-environment-check.mjs
 acceptance/reader-fixture.mjs
@@ -255,7 +256,10 @@ host/codex/host-guide.md
 host/codex/knowledge/README.md
 host/codex/orders/README.md
 host/codex/prompts.md
+host/codex/session_hosts.py
+host/codex/sessions.md
 host/codex/setup.py
+host/codex/team.py
 host/codex/team.md
 host/codex/templates/experiment.md
 host/codex/templates/order.md

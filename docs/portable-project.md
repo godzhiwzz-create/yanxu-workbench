@@ -36,11 +36,20 @@ Windows 可用 `py -3 -I -B`，指向同一脚本与目录。已有干净检出�
 
 ## 检查与接续
 
-`python3 -I -B setup.py check "<研究项目根>"` 检查文件、项目标识和论文库入口。返回的 `customized` 用于核对定制，`needs_identity` 表示模板仍待分配身份，`missing_bindings` 列出未落盘的宿主声明，`delegation` 为 `not_probed`。运行时要在宿主工具中核对岗位可见性，并实际委派一次只读检查。详见[项目启动说明](../workflow/README.md)。
+`python3 -I -B setup.py check "<研究项目根>"` 检查文件、项目标识和论文库入口。返回的 `customized` 用于核对定制，`needs_identity` 表示模板仍待分配身份，`missing_bindings` 列出未落盘的宿主声明，`delegation` 为 `not_probed`。建队时在 `init` 命令末尾加 `--host codex`（或 `claude`、`qoder`、`workbuddy`），逐一验证四个独立会话。失败仍保留已安装项目、原单与已验证会话。已安装的用户可在项目根直接用 `python3 -I -B team.py connect --host codex`。详见[项目启动说明](../workflow/README.md)。
 
 - 同一提交重复初始化会核查现有项目。安装中断后用同一提交和目录重试，`.yanxu-installing.json` 保存本次安装身份。若只有受保护的岗位目录未能写入，可用通用任务继续研究。在宿主允许后用原模板再执行一次初始化，仅补缺失的声明。
 - 已有项目沿用当前页和工单。旧版库绑定可能在 `team.md`。升级、恢复缺失的档案、重绑共享库分别处理，安装器不会替换研究记录或自动合并不同版本。
 - [Codex 项目规约](https://developers.openai.com/codex/guides/agents-md/)在会话启动时载入。[项目岗位](https://developers.openai.com/codex/subagents/)由 `.codex/agents/` 定义。若当前会话尚未发现具名岗位，显式读取规约并用通用子任务办理。新会话从实际项目根开启，按宿主自身的信任与权限设置重新发现。宿主没有委派能力时，准确说明当前由主会话承担的部分。
 - 关闭客户端后是否继续运行由宿主决定。恢复时检查在途作业和最新原单，避免重复开跑。没有原件和验收依据时保留实际进度。
+
+## 宿主接入依据
+
+- [Codex CLI](https://developers.openai.com/codex/noninteractive/) 的 JSON 事件提供线程身份，使用 exec resume 指定原线程。[子代理](https://developers.openai.com/codex/subagents/)由宿主管理，提供的操作取决于客户端。
+- [Claude Code CLI](https://code.claude.com/docs/en/cli-reference) 支持独立会话和指定 ID 恢复。原生 [Subagents](https://code.claude.com/docs/en/sub-agents) 的子任务身份与 CLI 会话分开。
+- [Qoder CLI](https://docs.qoder.com/cli/cli-reference) 与 [IDE 子代理](https://docs.qoder.com/zh/extensions/subagent)、[桌面智能体](https://docs.qoder.com/zh/qoder/custom-agents)具有不同入口。命令分发脚本存在时仍需实际核对 CLI 是否能启动和登录。
+- [WorkBuddy Code CLI](https://www.codebuddy.cn/docs/cli/reference) 可以指定 ID 继续，实测须检查结果事件及空输出。[Agent Teams](https://www.codebuddy.cn/docs/cli/agent-teams) 成员不随负责人会话恢复，重新进入时逐岗复验。
+
+启动协议和手动接续见[会话管理](../workflow/sessions.md)。验证包括连续两次独立投递、身份与历史匹配、同一岗位并发冲突及失败恢复。此检查无法证明宿主允许执行实验或后台常驻。只读的 `setup.py check` 没有对话副作用。
 
 开发者在干净的源码目录编辑 `host/codex/`、`app/workflow/roles/` 和生成器。新源文件登记到 `bin/source-files.txt`。用 `node bin/build-channels.mjs --sync-workflow` 更新发行副本，再跑 `npm run test:prompts`。该同步命令只用于产品源码。
