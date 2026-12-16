@@ -23,6 +23,19 @@
       },
       "versions": [
         {
+          "version": "0.1.1",
+          "publishTimestamp": 1797387401,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/godzhiwzz-create/yanxu-workbench",
+            "commit": "b9a70db2efe5c99bb7206ff600f5fd7ad6fd8e16",
+            "path": "plugins/dsh-plugin-yanxu"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0 || >=0.3.0-rc.2 <0.4.0"
+          }
+        },
+        {
           "version": "0.1.0",
           "publishTimestamp": 1797320997,
           "source": {
@@ -35,7 +48,8 @@
             "dsh": ">=0.2.2-rc.5 <0.3.0"
           }
         }
-      ]
+      ],
+      "icon": "dsh-plugin-yanxu/assets/icon.png"
     }
   ]
 }
