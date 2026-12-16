@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
 export const name = 'yanxu-test-driver';
-export const inject = ['llm','loader','sessionController','workspaceController','workspaceRegistry','commands','agents','sessions'];
+export const inject = ['llm','tools','loader','sessionController','workspaceController','workspaceRegistry','commands','agents','sessions'];
 
 const root = process.env.YANXU_TEST_ROOT;
 const phase = process.env.YANXU_TEST_PHASE;
@@ -213,6 +213,21 @@ async function run(ctx) {
   assert(project && (!restart || state.project===project), '研序项目身份无效或重启后变化');
   state.project = project;
   assert(started.orders.length===(restart?1:0), '接续前工单数量错误');
+  // A previously resolved director tool must also reject execution by a worker.
+  const owner = ctx.agents.get(state.owner);
+  const dispatch = ctx.tools.get('yanxu_dispatch',owner);
+  assert(dispatch, '负责人缺少派单工具');
+  for (const {id} of Object.values(state.seats)) {
+    const worker = ctx.agents.get(id);
+    assert(worker, '岗位会话尚未加载');
+    if (typeof ctx.tools.include==='function') {
+      assert.equal(ctx.tools.get('yanxu_dispatch',worker),undefined);
+      assert.equal(ctx.tools.get('yanxu_confirm',worker),undefined);
+      assert(ctx.tools.get('yanxu_paper',worker));
+      assert.equal(!!ctx.tools.get('yanxu_checkpoint',worker),id===state.seats.knowledge.id);
+    }
+    await assert.rejects(dispatch.execute(orders.v1,{agent:worker,signal}), /当前会话或岗位阶段无权/);
+  }
   if (restart) {
     stage = '逐岗核查重启后的历史';
     for (const seat of Object.values(state.seats)) {

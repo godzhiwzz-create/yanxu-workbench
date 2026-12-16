@@ -20,6 +20,14 @@ const manifest=JSON.parse(bytes('package.json'));
 assert.equal(manifest.name, 'dsh-plugin-yanxu');
 assert.ok(!manifest.private && !manifest.scripts?.postinstall);
 assert.match(bytes(manifest.dsh.bundle.patch).toString(),/name: dsh-plugin-yanxu/);
+const gallery=JSON.parse(bytes('screenshots.json'));
+assert.ok(gallery.length>0 && new Set(gallery).size===gallery.length);
+const readme=bytes('README.md').toString();
+for (const path of ['assets/icon.png',...gallery]) {
+  assert.match(path,/^assets\/[a-z0-9-]+\.png$/);
+  assert.equal(bytes(path).subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  assert.ok(readme.includes('/'+path), 'README is missing '+path);
+}
 const kit=JSON.parse(bytes('kit.json'));
 const files=JSON.parse(kit['yanxu-kit.json']).files;
 assert.deepEqual(Object.keys(kit).sort(),[...Object.keys(files),'yanxu-kit.json'].sort());

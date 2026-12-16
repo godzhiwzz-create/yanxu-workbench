@@ -26,7 +26,7 @@ export function apply(ctx) {
   const team = new Team(store,host,lifetime.signal);
   const signalFor = signal => signal ? AbortSignal.any([signal,lifetime.signal]) : lifetime.signal;
   function roleOf(agent) {
-    if (!agent || agent.session.header.origin || agent.session.header.parentSession) return;
+    if (!agent?.session?.header || agent.session.header.origin || agent.session.header.parentSession) return;
     const workspace = host.registry.list().find(item=>item.sessionIds.includes(agent.id));
     if (!workspace) return;
     const bound = store.team(workspace.id);
@@ -66,22 +66,28 @@ export function apply(ctx) {
       } catch (error) { return {kind:'error',text:error.message}; }
     }
   });
+  function allowed(name,agent) {
+    const role = roleOf(agent);
+    if (name==='yanxu_confirm') {
+      if (!Object.hasOwn(roles,role)) return false;
+      const w = host.registry.list().find(item=>item.sessionIds.includes(agent.id));
+      return store.team(w.id).seats[role].stage==='resume';
+    }
+    if(name==='yanxu_paper')return role==='director' || Object.hasOwn(roles,role);
+    if(name==='yanxu_checkpoint')return role==='knowledge';
+    return role==='director' || (name==='yanxu_start' && role==='unbound');
+  }
+  const tools = new Map();
   function register(name,description,properties,run) {
-    ctx.tools.register({
+    tools.set(name,{
       name,description,parameters:{type:'object',properties,required:Object.keys(properties),additionalProperties:false},
       output:{schema:{type:'string'},render:(_,text)=>[{type:'text',text}]},
-      async execute(args,exec) { return JSON.stringify(await run(exec.agent,args,signalFor(exec.signal))); }
-    },{when:({agent})=>{
-      const role = roleOf(agent);
-      if (name==='yanxu_confirm') {
-        if (!Object.hasOwn(roles,role)) return false;
-        const w = host.registry.list().find(item=>item.sessionIds.includes(agent.id));
-        return store.team(w.id).seats[role].stage==='resume';
+      async execute(args,exec) {
+        // A previously advertised tool can outlive a binding or the confirmation step.
+        requireThat(allowed(name,exec.agent),'当前会话或岗位阶段无权使用此工具');
+        return JSON.stringify(await run(exec.agent,args,signalFor(exec.signal)));
       }
-      if(name==='yanxu_paper')return role==='director' || Object.hasOwn(roles,role);
-      if(name==='yanxu_checkpoint')return role==='knowledge';
-      return role==='director' || (name==='yanxu_start' && role==='unbound');
-    }});
+    });
   }
   register('yanxu_confirm','在本岗独立接续时核对上一轮联络码。不要在回复正文展示联络码。',{
     code:{type:'string',pattern:'^[0-9a-f]{16}$'}
@@ -126,6 +132,24 @@ export function apply(ctx) {
   register('yanxu_review','负责人核对成果后登记决定。accept 已验收、revise 需返工、blocked 受阻。实际交付路径填 artifacts；涉及论文数字用 checks 独立核实原页。未找到的数字不能验收。',reviewFields,
     (agent,input,signal)=>review(team,agent,input,reader,signal));
   register('yanxu_status','查询当前项目原岗位会话、实际投递与岗位回报。回报不代表验收。',{},agent=>team.status(agent));
+
+  // DSH 0.3 queries included registries per scope. Only unscoped catalog
+  // enumeration sees every declaration. Presets never act as bound sessions.
+  if (typeof ctx.tools.include==='function') {
+    ctx.tools.include({
+      get(name,scope) {
+        if (tools.has(name) && (scope===undefined || allowed(name,scope))) return tools.get(name);
+      },
+      getAll(scope) {
+        return [...tools.values()].filter(tool=>scope===undefined || allowed(tool.name,scope));
+      }
+    });
+  } else {
+    // DSH 0.2 resolves the activation predicate before each step.
+    for (const tool of tools.values()) {
+      ctx.tools.register(tool,{when:({agent})=>allowed(tool.name,agent)});
+    }
+  }
 
   // A reload recovers pending deliveries even when the director is idle.
   ctx.effect(()=>{

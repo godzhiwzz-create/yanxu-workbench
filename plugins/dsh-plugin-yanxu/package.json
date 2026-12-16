@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-yanxu",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "研序 · 为 DeepSeek Harness 创建四个可接续的科研主管会话，支持论文取证、后台派单和版本验收。",
   "type": "module",
   "main": "./index.mjs",
@@ -14,7 +14,7 @@
   "homepage": "https://github.com/godzhiwzz-create/yanxu-workbench/tree/main/plugins/dsh-plugin-yanxu",
   "bugs": { "url": "https://github.com/godzhiwzz-create/yanxu-workbench/issues" },
   "keywords": ["dsh-plugin", "deepseek-harness", "research", "multi-agent", "pdf", "knowledge-base"],
-  "engines": { "node": ">=24", "dsh": ">=0.2.2-rc.5 <0.3.0" },
+  "engines": { "node": ">=24", "dsh": ">=0.2.2-rc.5 <0.3.0 || >=0.3.0-rc.2 <0.4.0" },
   "files": ["*.mjs", "cordis.patch.yml", "kit.json", "pdf-license.txt", "LICENSE", "README.md"],
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
 }
